@@ -3,18 +3,24 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>FRACTURE v4.2 — Tactical HP-Pool Wargame</title>
-<meta name="description" content="Free browser tactical wargame where your shared HP pool is your entire army budget. Features a 2.5D lit tabletop arena, sculpted role miniatures, illustrated portraits, Split Duel Forecasts, Danger Zone [X], Synergy Bond Lines, and Online PvP." />
+<title>FRACTURE v5.0 — 3D Tactical HP-Pool Wargame</title>
+<meta name="description" content="Free browser 3D WebGL tactical wargame where your shared HP pool is your entire army budget. Features a lit 3D tabletop arena, dynamic Conduit & Rift point-lights, sculpted miniatures & HD-2D standees, rolling 3D dice, Split Duel Forecasts, and Online PvP." />
 <meta name="theme-color" content="#0c0e13" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="FRACTURE" />
 <meta property="og:url" content="https://fracture-online.onrender.com" />
-<meta property="og:title" content="FRACTURE v4.2 — Tactical HP-Pool Wargame" />
-<meta property="og:description" content="Both commanders share the exact same Hit Point pool and secretly split it across 1–6 fighters from 5 tactical roles on a 2.5D lit tabletop arena with sculpted miniatures, Split Duel Forecasts, and Online PvP." />
+<meta property="og:title" content="FRACTURE v5.0 — 3D Tactical HP-Pool Wargame" />
+<meta property="og:description" content="Both commanders share the exact same Hit Point pool and secretly split it across 1–6 fighters from 5 tactical roles on a lit 3D WebGL tabletop arena with rolling 3D dice, Split Duel Forecasts, and Online PvP." />
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FRACTURE v4.2 — Tactical HP-Pool Wargame" />
-<meta name="twitter:description" content="Free browser tactical grid game with 2.5D biome arenas, sculpted miniatures, Split Duel Forecasts, Danger Zone [X], and Online PvP." />
+<meta name="twitter:title" content="FRACTURE v5.0 — 3D Tactical HP-Pool Wargame" />
+<meta name="twitter:description" content="Free browser 3D WebGL tactical wargame with dynamic lighting, sculpted miniatures, HD-2D standees, rolling 3D dice, and Online PvP." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c0e13'/%3E%3Crect x='9' y='9' width='14' height='14' transform='rotate(45 16 16)' fill='none' stroke='%23d4a359' stroke-width='2.5'/%3E%3Crect x='13' y='13' width='6' height='6' transform='rotate(45 16 16)' fill='%23d4a359'/%3E%3C/svg%3E" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
+<script>
+  if (typeof window !== 'undefined' && !window.THREE) {
+    document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" crossorigin="anonymous"><\/script>');
+  }
+</script>
 <style>
   :root {
     --bg: #0c0e13;
@@ -589,6 +595,51 @@
     display: block;
     cursor: pointer;
   }
+  canvas#board3dCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: none;
+    cursor: pointer;
+    outline: none;
+  }
+  .board-wrap.mode-3d canvas#boardCanvas { display: none; }
+  .board-wrap.mode-3d canvas#board3dCanvas { display: block; }
+  .cam3d-bar {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 7px;
+    border-radius: 999px;
+    background: rgba(10, 13, 20, 0.88);
+    border: 1px solid rgba(212, 163, 89, 0.42);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+    z-index: 6;
+    backdrop-filter: blur(6px);
+  }
+  .board-wrap.mode-3d .cam3d-bar { display: flex; }
+  .cam3d-bar button {
+    padding: 3px 8px;
+    font-size: 10.5px;
+    font-family: var(--font-mono);
+    border-radius: 999px;
+    background: rgba(24, 30, 44, 0.9);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .cam3d-bar button:hover {
+    border-color: var(--brass);
+    color: var(--brass);
+  }
+  .board-wrap.mode-3d .hover-tooltip {
+    bottom: 42px;
+  }
   .board-banner {
     position: absolute;
     top: 10px;
@@ -623,6 +674,7 @@
     border: 1px solid var(--border-hi);
     border-radius: 6px;
     padding: 6px 10px;
+    z-index: 6;
     font-family: var(--font-mono);
     font-size: 11.5px;
     color: var(--ink);
@@ -1173,6 +1225,7 @@
       </div>
       <button id="undoMoveBtn" disabled>UNDO MOVE [Z]</button>
       <button class="primary" id="endTurnBtn">END TURN [Space]</button>
+      <button id="view3dBtn" title="Toggle 3D WebGL Tabletop vs 2D Tactical Grid [V]" style="border-color:rgba(212,163,89,0.65); color:var(--brass);">3D: ON [V]</button>
       <button id="dangerZoneBtn" title="Toggle Enemy Threat Perimeter [X]" style="border-color:rgba(244,63,94,0.45); color:#fda4af;">DANGER [X]</button>
       <button id="legendBtn" title="Visual Board & Token Legend [L]" style="border-color:rgba(56,189,248,0.45); color:#7dd3fc;">? LEGEND [L]</button>
     </div>
@@ -1181,7 +1234,7 @@
       <span class="turn-pill" id="netStatusPill" style="font-size:11px; padding:4px 10px;">LOCAL MODE</span>
       <button id="profileBtn">PROFILE</button>
       <button id="lobbyLbBtn">LEADERBOARD</button>
-      <button id="whatsNewBtn" style="position:relative; border-color:rgba(212,163,89,0.45); color:var(--brass);">v4.2 · WHAT'S NEW<span id="whatsNewDot" style="display:none; position:absolute; top:-3px; right:-3px; width:8px; height:8px; border-radius:50%; background:var(--crit); border:1px solid var(--panel);"></span></button>
+      <button id="whatsNewBtn" style="position:relative; border-color:rgba(212,163,89,0.45); color:var(--brass);">v5.0 · WHAT'S NEW<span id="whatsNewDot" style="display:none; position:absolute; top:-3px; right:-3px; width:8px; height:8px; border-radius:50%; background:var(--crit); border:1px solid var(--panel);"></span></button>
       <button id="howToPlayBtn">HOW TO PLAY</button>
       <button id="confirmAtkBtn" title="Require a second click on an enemy target to confirm 2d6 attacks">2-CLICK ATK: OFF</button>
       <button id="soundBtn">SOUND: OFF</button>
@@ -1432,6 +1485,15 @@
     <main class="center-col">
       <div class="board-wrap" id="boardWrap">
         <canvas id="boardCanvas"></canvas>
+        <canvas id="board3dCanvas"></canvas>
+        <div class="cam3d-bar" id="cam3dBar">
+          <button type="button" id="camOrbitLeftBtn" title="Orbit Camera Left [Q] (or Right-Drag)">⟲ Q</button>
+          <button type="button" id="camOrbitRightBtn" title="Orbit Camera Right [E] (or Right-Drag)">E ⟳</button>
+          <button type="button" id="camPitchBtn" title="Cycle Camera Tilt Angle">TILT</button>
+          <button type="button" id="camPieceStyleBtn" title="Switch Sculpted 3D Miniatures vs Upright HD-2D Standees">STYLE: 3D MINI</button>
+          <button type="button" id="camFastAnimBtn" title="Toggle Cinematic vs Instant Choreography">PACE: CINEMATIC</button>
+          <button type="button" id="camResetBtn" title="Reset Camera [R] (Scroll Wheel Zooms)">RESET [R]</button>
+        </div>
         <div class="board-banner" id="boardBanner"></div>
         <div class="cutin-banner" id="cutinBanner" aria-live="polite"></div>
         <div class="duel-forecast" id="duelForecast"></div>
@@ -1683,7 +1745,7 @@
 <div class="overlay" id="whatsNewOverlay" style="z-index:55;">
   <div class="modal" style="max-width:580px; text-align:left; max-height:84vh; display:flex; flex-direction:column;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-shrink:0;">
-      <span id="whatsNewVersionBadge" style="font-family:var(--font-mono); font-size:11px; color:var(--brass); letter-spacing:0.1em;">PATCH NOTES · CURRENT v4.2</span>
+      <span id="whatsNewVersionBadge" style="font-family:var(--font-mono); font-size:11px; color:var(--brass); letter-spacing:0.1em;">PATCH NOTES · CURRENT v5.0</span>
       <button id="whatsNewCloseBtn" style="padding:4px 10px; font-size:11.5px;">Close</button>
     </div>
     <h2 style="font-size:20px; margin-bottom:10px; text-align:left; flex-shrink:0;">What's New in FRACTURE</h2>
@@ -2391,6 +2453,7 @@
     if (el) el.classList.remove('visible', 'crit-pop');
   }
   function showDiceRoll(roll, attackerName = '') {
+    if (roll && typeof spawn3dDiceRoll === 'function') spawn3dDiceRoll(roll);
     const el = document.getElementById('diceTray');
     if (!el || !roll) return;
     clearInterval(diceRollAnimTimer);
@@ -4035,8 +4098,53 @@
     }
   };
 
+  const CUSTOM_PORTRAITS = {};
+  function probeCustomPortraits() {
+    if (typeof Image === 'undefined') return;
+    const roles = ['vanguard', 'striker', 'arcanist', 'catalyst', 'saboteur'];
+    const variants = [
+      { suffix: '', tierKey: 'base' },
+      { suffix: '_bloodied', tierKey: 'bloodied' },
+      { suffix: '_critical', tierKey: 'critical' }
+    ];
+    const exts = ['png', 'webp', 'jpg'];
+    roles.forEach(role => {
+      CUSTOM_PORTRAITS[role] = CUSTOM_PORTRAITS[role] || {};
+      variants.forEach(v => {
+        exts.forEach(ext => {
+          const url = `assets/portraits/${role}${v.suffix}.${ext}`;
+          const img = new Image();
+          img.onload = () => {
+            if (!CUSTOM_PORTRAITS[role][v.tierKey]) {
+              CUSTOM_PORTRAITS[role][v.tierKey] = { url, img };
+              if (typeof invalidateStandeeTextures === 'function') invalidateStandeeTextures(role);
+              if (screens.forge?.classList.contains('active')) renderForge();
+              if (screens.battle?.classList.contains('active')) renderBattleUI();
+            }
+          };
+          img.onerror = () => {};
+          img.src = url;
+        });
+      });
+    });
+  }
+  setTimeout(probeCustomPortraits, 60);
+
   let portraitSeq = 0;
-  function renderRolePortraitSvg(roleKey, tier = 0, teamColor = '#38bdf8', size = 44) {
+  function renderRolePortraitSvg(roleKey, tier = 0, teamColor = '#38bdf8', size = 44, forceSvgOnly = false) {
+    const customSet = !forceSvgOnly && CUSTOM_PORTRAITS[roleKey];
+    const customHit = customSet && (
+      (tier === 2 && customSet.critical) ||
+      (tier === 1 && customSet.bloodied) ||
+      customSet.base
+    );
+    if (customHit && customHit.url) {
+      const ringCol = tier === 2 ? '#ef4444' : (tier === 1 ? '#f59e0b' : teamColor);
+      const scarOverlay = tier === 2
+        ? '<span style="position:absolute; inset:0; box-shadow:inset 0 0 12px rgba(244,63,94,0.72); pointer-events:none;"></span>'
+        : (tier === 1 ? '<span style="position:absolute; inset:0; box-shadow:inset 0 0 9px rgba(245,158,11,0.52); pointer-events:none;"></span>' : '');
+      return `<span class="role-portrait tier-${tier}" style="width:${size}px; height:${size}px; border-color:${ringCol}; position:relative;"><img src="${customHit.url}" alt="${roleKey}" style="width:100%; height:100%; object-fit:cover; display:block;" />${scarOverlay}</span>`;
+    }
     const pid = `rp${(++portraitSeq) % 4096}`;
     const visor = tier === 2 ? '#ffe4e6' : (tier === 1 ? '#fef08a' : '#f8fafc');
     const glow = tier === 2 ? '#f43f5e' : (tier === 1 ? '#f59e0b' : teamColor);
@@ -4677,8 +4785,19 @@
   function executeMove(unit, r, c, isRemote = false) {
     STATE.pendingAttackTargetId = null;
     STATE.freeDeployActive[unit.owner] = false;
+    const rawPath = getMovePath(unit, r, c);
     STATE.lastMove = { unitId: unit.id, prevR: unit.r, prevC: unit.c, prevMoved: unit.movedThisTurn };
     unit.prevR = unit.r; unit.prevC = unit.c;
+    unit.facingYaw = Math.atan2(r - unit.prevR, c - unit.prevC);
+    if (!STATE.fastAnim && rawPath && rawPath.length > 1) {
+      unit.strideQueue = rawPath.slice(1).map(p => ({ r: p.r, c: p.c }));
+      unit.strideFrom = { r: rawPath[0].r, c: rawPath[0].c };
+      unit.strideT = 0;
+      unit.drawX = rawPath[0].c;
+      unit.drawY = rawPath[0].r;
+    } else {
+      unit.strideQueue = null;
+    }
     STATE.ap -= 1;
     unit.r = r; unit.c = c;
     unit.movedThisTurn = true;
@@ -4760,13 +4879,21 @@
     const teamColor = getPlayerColor(attacker.owner);
     const dx = target.c - attacker.c, dy = target.r - attacker.r;
     const dLen = Math.hypot(dx, dy) || 1;
-    attacker.lungeX = (dx / dLen) * 0.32;
-    attacker.lungeY = (dy / dLen) * 0.32;
+    attacker.facingYaw = Math.atan2(dy, dx);
+    target.facingYaw = Math.atan2(-dy, -dx);
+    attacker.lungeX = (dx / dLen) * 0.34;
+    attacker.lungeY = (dy / dLen) * 0.34;
+    attacker.lunge3d = 1.0;
+    target.recoil3d = 1.0;
+    target.recoilYaw = attacker.facingYaw;
     target.hitFlash = 1.0;
 
     showDiceRoll(roll, attacker.name);
     const isCrit = roll.sum === 12;
     const isHeavy = roll.sum >= 10 && roll.sum <= 11;
+    if (typeof trigger3dDuelFocus === 'function' && !STATE.fastAnim) {
+      trigger3dDuelFocus(attacker, target, isCrit ? 1.0 : (isHeavy ? 0.65 : 0.35));
+    }
     const impactColor = isCrit ? '#facc15' : (hpDmg > 0 ? roll.color : '#38bdf8');
     if (dist(attacker.r, attacker.c, target.r, target.c) <= 1) {
       spawnSlash(attacker.r, attacker.c, target.r, target.c, isCrit ? '#facc15' : (label === 'EXECUTES' ? '#f59e0b' : teamColor));
@@ -4775,7 +4902,8 @@
     }
     spawnShockwave(target.r, target.c, impactColor, isCrit ? 1.25 : 0.8);
     spawnParticles(target.r, target.c, impactColor, isCrit ? 26 : (isHeavy ? 18 : (hpDmg > 0 ? 12 : 8)), isCrit ? 4.2 : (isHeavy ? 3.4 : 2.8), false);
-    triggerBoardImpact(isCrit ? 9.5 : (isHeavy ? 5.8 : (hpDmg > 0 ? 3.5 : 2.0)), isCrit ? 75 : 0, isCrit ? '#facc15' : null);
+    const stopMs = STATE.fastAnim ? 0 : (isCrit ? 85 : (isHeavy ? 55 : 32));
+    triggerBoardImpact(isCrit ? 9.5 : (isHeavy ? 5.8 : (hpDmg > 0 ? 3.5 : 2.0)), stopMs, isCrit ? '#facc15' : null);
     if (isCrit) {
       Sound.crit();
       showCutIn(attacker, '⚡ 12 · CRITICAL FRACTURE!', ROLE_BARKS[attacker.role]?.crit, '#facc15');
@@ -5974,13 +6102,44 @@
     canvas.height = Math.round(boardH * boardDpr);
     offsetX = 0; offsetY = 0;
     cachedFloorKey = '';
+    if (typeof Fracture3D !== 'undefined' && Fracture3D.resize) Fracture3D.resize();
   }
   window.addEventListener('resize', () => {
     if (screens.battle.classList.contains('active')) resizeCanvas();
   });
 
+  function advanceUnitChoreography(inHitStop) {
+    if (inHitStop) return;
+    STATE.units.forEach(u => {
+      if (!u.alive) return;
+      if (u.strideQueue && u.strideQueue.length > 0) {
+        const nextStep = u.strideQueue[0];
+        const fromR = u.strideFrom ? u.strideFrom.r : u.drawY;
+        const fromC = u.strideFrom ? u.strideFrom.c : u.drawX;
+        u.strideT = (u.strideT || 0) + 0.19;
+        const t = Math.min(1, u.strideT);
+        u.drawX = fromC + (nextStep.c - fromC) * t;
+        u.drawY = fromR + (nextStep.r - fromR) * t;
+        u.strideHop = Math.sin(t * Math.PI) * 0.24;
+        u.facingYaw = Math.atan2(nextStep.r - fromR, nextStep.c - fromC);
+        if (t >= 1) {
+          u.strideFrom = { r: nextStep.r, c: nextStep.c };
+          u.strideT = 0;
+          u.strideHop = 0;
+          u.strideQueue.shift();
+          if (typeof Fracture3D !== 'undefined' && Fracture3D.spawnDustStep) {
+            Fracture3D.spawnDustStep(nextStep.r, nextStep.c);
+          }
+        }
+      } else {
+        u.strideHop = 0;
+      }
+    });
+  }
+
   function spawnFloat(r, c, text, color) {
     STATE.floatingTexts.push({ x: (c + 0.5) * tileSize, y: (r + 0.3) * tileSize, text, color, life: 1.0 });
+    if (typeof Fracture3D !== 'undefined' && Fracture3D.spawnFloat) Fracture3D.spawnFloat(r, c, text, color);
   }
   function spawnBeam(r1, c1, r2, c2, color) {
     STATE.vfx.push({
@@ -5989,6 +6148,7 @@
       x2: (c2 + 0.5) * tileSize, y2: (r2 + 0.5) * tileSize,
       color, life: 1.0
     });
+    if (typeof Fracture3D !== 'undefined' && Fracture3D.spawnBeam) Fracture3D.spawnBeam(r1, c1, r2, c2, color);
   }
   function spawnSlash(r1, c1, r2, c2, color) {
     const angle = Math.atan2(r2 - r1, c2 - c1);
@@ -5997,6 +6157,7 @@
       x: (c2 + 0.5) * tileSize, y: (r2 + 0.5) * tileSize,
       angle, color, life: 1.0
     });
+    if (typeof Fracture3D !== 'undefined' && Fracture3D.spawnSlash) Fracture3D.spawnSlash(r1, c1, r2, c2, color);
   }
   function spawnShockwave(r, c, color, scale = 0.8) {
     STATE.vfx.push({
@@ -6004,6 +6165,7 @@
       x: (c + 0.5) * tileSize, y: (r + 0.5) * tileSize,
       color, scale, life: 1.0
     });
+    if (typeof Fracture3D !== 'undefined' && Fracture3D.spawnShockwave) Fracture3D.spawnShockwave(r, c, color, scale);
   }
   function spawnParticles(r, c, color, count = 14, speed = 3.2, isKill = false) {
     const cx = (c + 0.5) * tileSize;
@@ -6025,6 +6187,7 @@
         maxLife: 1.0
       });
     }
+    if (typeof Fracture3D !== 'undefined' && Fracture3D.spawnParticles) Fracture3D.spawnParticles(r, c, color, count, speed, isKill);
   }
   function triggerBoardImpact(shake = 4, hitStopMs = 0, flashColor = null) {
     STATE.boardShake = Math.max(STATE.boardShake || 0, shake);
@@ -6074,12 +6237,17 @@
   function drawBoard() {
     requestAnimationFrame(drawBoard);
     if (!screens.battle.classList.contains('active') || !STATE.grid.length) return;
-    if (canvas.width < 100 || canvas.height < 100 || boardW !== tileSize * COLS || boardH !== tileSize * ROWS) resizeCanvas();
-    if (typeof ctx.setTransform === 'function') ctx.setTransform(boardDpr, 0, 0, boardDpr, 0, 0);
-    ctx.clearRect(0, 0, boardW, boardH);
     const nowMs = performance.now();
     const now = nowMs * 0.004;
     const inHitStop = nowMs < (STATE.hitStopUntil || 0);
+    advanceUnitChoreography(inHitStop);
+    if (typeof Fracture3D !== 'undefined' && Fracture3D.isActive()) {
+      Fracture3D.renderFrame(nowMs, inHitStop);
+      return;
+    }
+    if (canvas.width < 100 || canvas.height < 100 || boardW !== tileSize * COLS || boardH !== tileSize * ROWS) resizeCanvas();
+    if (typeof ctx.setTransform === 'function') ctx.setTransform(boardDpr, 0, 0, boardDpr, 0, 0);
+    ctx.clearRect(0, 0, boardW, boardH);
     const theme = BIOME_THEMES[STATE.mapId] || BIOME_THEMES.timberline;
 
     ctx.save();
@@ -6656,8 +6824,10 @@
 
     // Draw Sculpted 2.5D Miniatures on Beveled Tabletop Plinths
     STATE.units.filter(u => u.alive).forEach(u => {
-      u.drawX += (u.c - u.drawX) * 0.24;
-      u.drawY += (u.r - u.drawY) * 0.24;
+      if (!u.strideQueue || !u.strideQueue.length) {
+        u.drawX += (u.c - u.drawX) * 0.24;
+        u.drawY += (u.r - u.drawY) * 0.24;
+      }
       u.lungeX *= 0.72;
       u.lungeY *= 0.72;
       if (u.hitFlash > 0) u.hitFlash = Math.max(0, u.hitFlash - 0.08);
@@ -7051,25 +7221,31 @@
   }
   requestAnimationFrame(drawBoard);
 
+  function clearBoardHover() {
+    STATE.hoverCell = null;
+    document.getElementById('hoverTooltip')?.classList.remove('visible');
+    syncDuelForecastFromState();
+  }
+
+  function handleBoardHoverCell(r, c) {
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) {
+      clearBoardHover();
+      return;
+    }
+    if (!STATE.hoverCell || STATE.hoverCell.r !== r || STATE.hoverCell.c !== c) {
+      STATE.hoverCell = { r, c };
+    }
+    updateHoverTooltip(r, c);
+  }
+
   canvas.addEventListener('mousemove', e => {
     const rect = canvas.getBoundingClientRect();
     const c = Math.floor((e.clientX - rect.left) / tileSize);
     const r = Math.floor((e.clientY - rect.top) / tileSize);
-    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) {
-      STATE.hoverCell = null;
-      document.getElementById('hoverTooltip').classList.remove('visible');
-      syncDuelForecastFromState();
-      return;
-    }
-    STATE.hoverCell = { r, c };
-    updateHoverTooltip(r, c);
+    handleBoardHoverCell(r, c);
   });
 
-  canvas.addEventListener('mouseleave', () => {
-    STATE.hoverCell = null;
-    document.getElementById('hoverTooltip').classList.remove('visible');
-    syncDuelForecastFromState();
-  });
+  canvas.addEventListener('mouseleave', clearBoardHover);
 
   function updateHoverTooltip(r, c) {
     const tip = document.getElementById('hoverTooltip');
@@ -7122,11 +7298,8 @@
     return previewAttackDamage(attacker, target, 0, false, true).total;
   }
 
-  canvas.addEventListener('click', e => {
+  function handleBoardClickCell(r, c) {
     if (STATE.gameOver) return;
-    const rect = canvas.getBoundingClientRect();
-    const c = Math.floor((e.clientX - rect.left) / tileSize);
-    const r = Math.floor((e.clientY - rect.top) / tileSize);
     if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return;
 
     const clickedUnit = unitAt(r, c);
@@ -7266,7 +7439,1482 @@
       STATE.activeCardIndex = null;
       renderBattleUI();
     }
+  }
+
+  canvas.addEventListener('click', e => {
+    if (STATE.gameOver) return;
+    const rect = canvas.getBoundingClientRect();
+    const c = Math.floor((e.clientX - rect.left) / tileSize);
+    const r = Math.floor((e.clientY - rect.top) / tileSize);
+    handleBoardClickCell(r, c);
   });
+
+  /* ============================================================================
+     10B. FRACTURE v5.0 — THREE.JS 3D WEBGL TABLETOP ENGINE, CHOREOGRAPHY & DICE
+     ============================================================================ */
+  const VIEW3D_PREF_KEY = 'fracture_view3d_v1';
+  const PIECE_STYLE_KEY = 'fracture_piece_style_v1';
+  const FAST_ANIM_KEY = 'fracture_fast_anim_v1';
+  try {
+    const saved3d = localStorage.getItem(VIEW3D_PREF_KEY);
+    STATE.view3d = saved3d === null ? true : saved3d === '1';
+    STATE.pieceStyle = localStorage.getItem(PIECE_STYLE_KEY) === 'standee' ? 'standee' : 'mini';
+    STATE.fastAnim = localStorage.getItem(FAST_ANIM_KEY) === '1';
+  } catch (_) {
+    STATE.view3d = true;
+    STATE.pieceStyle = 'mini';
+    STATE.fastAnim = false;
+  }
+
+  const standeeTexCache = new Map();
+  function invalidateStandeeTextures(role = null) {
+    if (!role) {
+      standeeTexCache.clear();
+      return;
+    }
+    for (const k of [...standeeTexCache.keys()]) {
+      if (k.startsWith(role + ':')) standeeTexCache.delete(k);
+    }
+  }
+
+  const Fracture3D = (() => {
+    let renderer = null, scene = null, camera = null, raycaster = null, mouseNdc = null;
+    let ready = false, initFailed = false;
+    let mapGroup = null, unitsGroup = null, minesGroup = null, synergyGroup = null, vfxGroup = null, diceGroup = null, dustPoints = null;
+    let sunLight = null, rimLight = null, hemiLight = null;
+    let builtMapSig = '';
+    let tileHitMeshes = [];
+    let tileOverlays = [];
+    let animatedTerrain = [];
+    let unitRigs = new Map();
+    let mineMeshes = [];
+    let vfx3d = [];
+    let dice3d = [];
+    const stoneTexCache = new Map();
+    const dieFaceMaterialsCache = new Map();
+
+    let camTargetYaw = 0, camYaw = 0;
+    const PITCH_PRESETS = [0.80, 0.98, 1.22];
+    let pitchIdx = 0;
+    let camTargetPitch = PITCH_PRESETS[0], camPitch = PITCH_PRESETS[0];
+    let camTargetZoom = 1.0, camZoom = 1.0;
+    let camFocusX = 0, camFocusZ = 0, duelFocusX = 0, duelFocusZ = 0, duelFocusLife = 0, camZoomPunch = 0;
+    let lastSynergySig = '';
+
+    const c3d = document.getElementById('board3dCanvas');
+
+    function hasThree() {
+      return typeof window !== 'undefined' && Boolean(window.THREE) && Boolean(c3d);
+    }
+
+    function gridToWorld(r, c) {
+      return {
+        x: (c - (COLS - 1) * 0.5),
+        z: (r - (ROWS - 1) * 0.5)
+      };
+    }
+
+    function getStoneTextures(mapId) {
+      const THREE = window.THREE;
+      if (stoneTexCache.has(mapId)) return stoneTexCache.get(mapId);
+      const theme = BIOME_THEMES[mapId] || BIOME_THEMES.timberline;
+      const sz = 256;
+      const alb = document.createElement('canvas');
+      alb.width = sz; alb.height = sz;
+      const tc = alb.getContext('2d');
+      const bmp = document.createElement('canvas');
+      bmp.width = sz; bmp.height = sz;
+      const bc = bmp.getContext('2d');
+
+      tc.fillStyle = theme.tileA || '#1a2432';
+      tc.fillRect(0, 0, sz, sz);
+      bc.fillStyle = '#808080';
+      bc.fillRect(0, 0, sz, sz);
+
+      let seed = 1337;
+      for (let i = 0; i < mapId.length; i++) seed = (seed * 33 + mapId.charCodeAt(i)) >>> 0;
+      const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+      for (let i = 0; i < 420; i++) {
+        const x = rnd() * sz, y = rnd() * sz, rad = 2 + rnd() * 12;
+        const bright = rnd() > 0.5;
+        tc.fillStyle = bright ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.055)';
+        tc.beginPath(); tc.arc(x, y, rad, 0, Math.PI * 2); tc.fill();
+        bc.fillStyle = bright ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.10)';
+        bc.beginPath(); bc.arc(x, y, rad * 0.85, 0, Math.PI * 2); bc.fill();
+      }
+
+      tc.strokeStyle = 'rgba(0,0,0,0.42)';
+      bc.strokeStyle = '#262626';
+      tc.lineWidth = 6; bc.lineWidth = 8;
+      tc.strokeRect(3, 3, sz - 6, sz - 6);
+      bc.strokeRect(3, 3, sz - 6, sz - 6);
+
+      tc.strokeStyle = theme.bevelHi || 'rgba(255,255,255,0.12)';
+      bc.strokeStyle = '#c8c8c8';
+      tc.lineWidth = 3; bc.lineWidth = 4;
+      tc.strokeRect(9, 9, sz - 18, sz - 18);
+      bc.strokeRect(9, 9, sz - 18, sz - 18);
+
+      for (let k = 0; k < 5; k++) {
+        let cx = 24 + rnd() * (sz - 48), cy = 24 + rnd() * (sz - 48);
+        tc.strokeStyle = 'rgba(0,0,0,0.28)';
+        bc.strokeStyle = '#383838';
+        tc.lineWidth = 1.6; bc.lineWidth = 2.4;
+        tc.beginPath(); bc.beginPath();
+        tc.moveTo(cx, cy); bc.moveTo(cx, cy);
+        for (let s = 0; s < 3; s++) {
+          cx += (rnd() - 0.5) * 44; cy += (rnd() - 0.5) * 44;
+          tc.lineTo(cx, cy); bc.lineTo(cx, cy);
+        }
+        tc.stroke(); bc.stroke();
+      }
+
+      const albedoTex = new THREE.CanvasTexture(alb);
+      const bumpTex = new THREE.CanvasTexture(bmp);
+      const out = { albedoTex, bumpTex };
+      stoneTexCache.set(mapId, out);
+      return out;
+    }
+
+    function ensureInit() {
+      if (ready) return true;
+      if (initFailed || !hasThree()) return false;
+      const THREE = window.THREE;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas: c3d, antialias: true, alpha: false, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        if (THREE.ACESFilmicToneMapping !== undefined) {
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.16;
+        }
+        if (THREE.sRGBEncoding !== undefined) renderer.outputEncoding = THREE.sRGBEncoding;
+
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color('#090c13');
+        scene.fog = new THREE.FogExp2('#090c13', 0.032);
+
+        camera = new THREE.PerspectiveCamera(39, 1.33, 0.1, 80);
+        raycaster = new THREE.Raycaster();
+        mouseNdc = new THREE.Vector2();
+
+        hemiLight = new THREE.HemisphereLight(0x9ec5ff, 0x18141f, 0.72);
+        scene.add(hemiLight);
+
+        sunLight = new THREE.DirectionalLight(0xfff1d6, 1.18);
+        sunLight.position.set(5.5, 9.8, 6.2);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 1;
+        sunLight.shadow.camera.far = 28;
+        sunLight.shadow.camera.left = -7.5;
+        sunLight.shadow.camera.right = 7.5;
+        sunLight.shadow.camera.top = 7.5;
+        sunLight.shadow.camera.bottom = -7.5;
+        sunLight.shadow.bias = -0.0006;
+        scene.add(sunLight);
+
+        rimLight = new THREE.DirectionalLight(0x60a5fa, 0.52);
+        rimLight.position.set(-6.5, 5.0, -5.8);
+        scene.add(rimLight);
+
+        mapGroup = new THREE.Group();
+        minesGroup = new THREE.Group();
+        synergyGroup = new THREE.Group();
+        unitsGroup = new THREE.Group();
+        vfxGroup = new THREE.Group();
+        diceGroup = new THREE.Group();
+        scene.add(mapGroup, minesGroup, synergyGroup, unitsGroup, vfxGroup, diceGroup);
+
+        // Ambient drifting tabletop dust/ember motes
+        const moteCount = 64;
+        const posArr = new Float32Array(moteCount * 3);
+        for (let i = 0; i < moteCount; i++) {
+          posArr[i * 3] = (Math.random() - 0.5) * 13;
+          posArr[i * 3 + 1] = 0.25 + Math.random() * 3.6;
+          posArr[i * 3 + 2] = (Math.random() - 0.5) * 11;
+        }
+        const moteGeo = new THREE.BufferGeometry();
+        moteGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+        const moteMat = new THREE.PointsMaterial({ color: 0xfbbf24, size: 0.065, transparent: true, opacity: 0.55 });
+        dustPoints = new THREE.Points(moteGeo, moteMat);
+        scene.add(dustPoints);
+
+        bindPointerControls();
+        ready = true;
+        resize();
+        return true;
+      } catch (err) {
+        console.warn('WebGL 3D init fallback to 2D:', err);
+        initFailed = true;
+        return false;
+      }
+    }
+
+    function resize() {
+      const wrap = document.getElementById('boardWrap');
+      if (!wrap) return;
+      const active3d = isActive();
+      wrap.classList.toggle('mode-3d', active3d);
+      if (!ready || !renderer || !camera) return;
+      const w = Math.max(260, wrap.clientWidth);
+      const h = Math.max(240, wrap.clientHeight);
+      renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+
+    function isActive() {
+      if (!STATE.view3d || !hasThree() || initFailed) return false;
+      if (!ready && !ensureInit()) return false;
+      return true;
+    }
+
+    function computeGridSignature() {
+      let sig = `${STATE.mapId}:${ROWS}x${COLS}:`;
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) sig += (STATE.grid[r]?.[c] || 'f')[0];
+      }
+      return sig;
+    }
+
+    function clearGroup(grp) {
+      if (!grp) return;
+      while (grp.children.length > 0) grp.remove(grp.children[0]);
+    }
+
+    function rebuildMapIfNeeded() {
+      const sig = computeGridSignature();
+      if (sig === builtMapSig) return;
+      builtMapSig = sig;
+      const THREE = window.THREE;
+      clearGroup(mapGroup);
+      tileHitMeshes = [];
+      tileOverlays = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+      animatedTerrain = [];
+
+      const theme = BIOME_THEMES[STATE.mapId] || BIOME_THEMES.timberline;
+      const biomeLight = {
+        timberline: { bg: '#091017', sky: 0x93c5fd, ground: 0x13201b, sun: 0xfff3d6, rim: 0x38bdf8, mote: 0xa7f3d0 },
+        citadel:    { bg: '#0b0c14', sky: 0xc7d2fe, ground: 0x171625, sun: 0xf8fafc, rim: 0x818cf8, mote: 0xfde68a },
+        caldera:    { bg: '#13090c', sky: 0xfdba74, ground: 0x2b1012, sun: 0xffedd5, rim: 0xf97316, mote: 0xfb923c },
+        sanctuary:  { bg: '#0a1216', sky: 0x99f6e4, ground: 0x142229, sun: 0xfef3c7, rim: 0x2dd4bf, mote: 0xfde047 },
+        crossfire:  { bg: '#0d0b14', sky: 0xd8b4fe, ground: 0x1c1526, sun: 0xfef08a, rim: 0xc084fc, mote: 0xfbbf24 }
+      }[STATE.mapId] || { bg: '#090c13', sky: 0x93c5fd, ground: 0x181824, sun: 0xfff1d6, rim: 0x60a5fa, mote: 0xfbbf24 };
+
+      scene.background = new THREE.Color(biomeLight.bg);
+      scene.fog.color.set(biomeLight.bg);
+      hemiLight.color.setHex(biomeLight.sky);
+      hemiLight.groundColor.setHex(biomeLight.ground);
+      sunLight.color.setHex(biomeLight.sun);
+      rimLight.color.setHex(biomeLight.rim);
+      if (dustPoints) dustPoints.material.color.setHex(biomeLight.mote);
+
+      const { albedoTex, bumpTex } = getStoneTextures(STATE.mapId);
+
+      // Grand Obsidian War-Table Pedestal & Antique Brass Rails
+      const tableW = COLS + 0.56, tableD = ROWS + 0.56;
+      const plinthMat = new THREE.MeshStandardMaterial({ color: 0x111520, roughness: 0.82, metalness: 0.25 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(tableW, 0.44, tableD), plinthMat);
+      plinth.position.set(0, -0.34, 0);
+      plinth.receiveShadow = true;
+      mapGroup.add(plinth);
+
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a359, roughness: 0.30, metalness: 0.82 });
+      const railH = 0.12, railT = 0.09;
+      const nRail = new THREE.Mesh(new THREE.BoxGeometry(tableW + 0.08, railH, railT), brassMat);
+      nRail.position.set(0, -0.10, -tableD * 0.5);
+      const sRail = nRail.clone(); sRail.position.z = tableD * 0.5;
+      const wRail = new THREE.Mesh(new THREE.BoxGeometry(railT, railH, tableD), brassMat);
+      wRail.position.set(-tableW * 0.5, -0.10, 0);
+      const eRail = wRail.clone(); eRail.position.x = tableW * 0.5;
+      mapGroup.add(nRail, sRail, wRail, eRail);
+
+      [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx, sz]) => {
+        const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), brassMat);
+        finial.position.set(sx * tableW * 0.5, 0.02, sz * tableD * 0.5);
+        mapGroup.add(finial);
+      });
+
+      const slabGeo = new THREE.BoxGeometry(0.95, 0.22, 0.95);
+      const hitGeo = new THREE.BoxGeometry(0.98, 0.28, 0.98);
+      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+      const overlayGeo = new THREE.RingGeometry(0.35, 0.45, 4);
+      const overlayFillGeo = new THREE.PlaneGeometry(0.88, 0.88);
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const tile = STATE.grid[r][c];
+          const { x, z } = gridToWorld(r, c);
+          const checker = (r + c) % 2 === 0;
+
+          const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+          hitMesh.position.set(x, 0.04, z);
+          hitMesh.userData = { r, c };
+          mapGroup.add(hitMesh);
+          tileHitMeshes.push(hitMesh);
+
+          if (tile === 'water') {
+            const rim = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 0.96), plinthMat);
+            rim.position.set(x, -0.15, z);
+            mapGroup.add(rim);
+            const waterMat = new THREE.MeshStandardMaterial({
+              color: 0x0ea5e9,
+              emissive: 0x0369a1,
+              emissiveIntensity: 0.35,
+              roughness: 0.12,
+              metalness: 0.55,
+              transparent: true,
+              opacity: 0.86
+            });
+            const waterMesh = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.10, 0.90), waterMat);
+            waterMesh.position.set(x, -0.09, z);
+            waterMesh.receiveShadow = true;
+            mapGroup.add(waterMesh);
+            animatedTerrain.push({ kind: 'water', mesh: waterMesh, baseY: -0.09, phase: r * 0.9 + c * 1.3 });
+          } else if (tile === 'rift' || tile === 'collapsed') {
+            const chasm = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.12, 0.94), new THREE.MeshStandardMaterial({ color: 0x1a0826, roughness: 0.9 }));
+            chasm.position.set(x, -0.18, z);
+            mapGroup.add(chasm);
+            const isCollapsed = tile === 'collapsed';
+            const rCol = isCollapsed ? 0xef4444 : 0xd946ef;
+            const ring1 = new THREE.Mesh(
+              new THREE.TorusGeometry(0.32, 0.028, 8, 24),
+              new THREE.MeshBasicMaterial({ color: rCol, transparent: true, opacity: 0.85 })
+            );
+            ring1.rotation.x = Math.PI * 0.5;
+            ring1.position.set(x, -0.04, z);
+            const ring2 = new THREE.Mesh(
+              new THREE.TorusGeometry(0.19, 0.022, 8, 20),
+              new THREE.MeshBasicMaterial({ color: isCollapsed ? 0xfbbf24 : 0xa855f7, transparent: true, opacity: 0.9 })
+            );
+            ring2.rotation.x = Math.PI * 0.5;
+            ring2.position.set(x, 0.01, z);
+            const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+            core.position.set(x, 0.04, z);
+            const pLight = new THREE.PointLight(rCol, isCollapsed ? 0.85 : 1.35, 3.3, 2);
+            pLight.position.set(x, 0.36, z);
+            mapGroup.add(ring1, ring2, core, pLight);
+            animatedTerrain.push({ kind: 'rift', ring1, ring2, core, light: pLight, baseInt: isCollapsed ? 0.85 : 1.35, phase: r * 1.7 + c });
+          } else {
+            const slabColor = new THREE.Color(checker ? theme.tileA : theme.tileB);
+            const slabMat = new THREE.MeshStandardMaterial({
+              color: slabColor,
+              map: albedoTex,
+              bumpMap: bumpTex,
+              bumpScale: 0.028,
+              roughness: 0.76,
+              metalness: 0.14
+            });
+            const slab = new THREE.Mesh(slabGeo, slabMat);
+            const elev = ((r * 7 + c * 13) % 5) * 0.006;
+            slab.position.set(x, -0.11 + elev, z);
+            slab.receiveShadow = true;
+            slab.castShadow = false;
+            mapGroup.add(slab);
+          }
+
+          if (tile === 'pillar') {
+            const pGrp = new THREE.Group();
+            pGrp.position.set(x, 0, z);
+            const darkRock = new THREE.MeshStandardMaterial({ color: 0x1e2536, bumpMap: bumpTex, bumpScale: 0.04, roughness: 0.62, metalness: 0.28 });
+            const base = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.44, 0.16, 8), darkRock);
+            base.position.y = 0.08; base.castShadow = true; base.receiveShadow = true;
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.37, 1.12, 7), darkRock);
+            shaft.position.y = 0.66; shaft.castShadow = true; shaft.receiveShadow = true;
+            const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.29, 0.16, 7), darkRock);
+            cap.position.y = 1.24; cap.castShadow = true;
+            const veinCol = new THREE.Color(theme.crystal || '#38bdf8');
+            const veinMat = new THREE.MeshStandardMaterial({ color: veinCol, emissive: veinCol, emissiveIntensity: 0.9, roughness: 0.2 });
+            const shard1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), veinMat);
+            shard1.scale.set(0.65, 1.9, 0.65);
+            shard1.position.set(0.18, 0.62, 0.16);
+            shard1.rotation.set(0.25, 0.4, -0.3);
+            const shard2 = shard1.clone();
+            shard2.scale.set(0.5, 1.4, 0.5);
+            shard2.position.set(-0.18, 0.88, -0.12);
+            shard2.rotation.set(-0.2, 0.8, 0.35);
+            pGrp.add(base, shaft, cap, shard1, shard2);
+            mapGroup.add(pGrp);
+            animatedTerrain.push({ kind: 'pillar', veinMat, phase: r + c });
+          } else if (tile === 'tree') {
+            const tGrp = new THREE.Group();
+            tGrp.position.set(x, 0, z);
+            const trunk = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.08, 0.13, 0.42, 7),
+              new THREE.MeshStandardMaterial({ color: 0x4a2e1b, roughness: 0.9 })
+            );
+            trunk.position.y = 0.21; trunk.castShadow = true;
+            tGrp.add(trunk);
+            const foliageGrp = new THREE.Group();
+            const leafCols = [0x14532d, 0x166534, 0x15803d, 0x22c55e];
+            [[0.40, 0.46, 0.44], [0.33, 0.42, 0.72], [0.25, 0.38, 0.98], [0.16, 0.30, 1.20]].forEach(([rad, h, py], idx) => {
+              const cone = new THREE.Mesh(
+                new THREE.ConeGeometry(rad, h, 7),
+                new THREE.MeshStandardMaterial({ color: leafCols[idx], roughness: 0.78, metalness: 0.05 })
+              );
+              cone.position.y = py;
+              cone.rotation.y = idx * 0.6;
+              cone.castShadow = true;
+              cone.receiveShadow = true;
+              foliageGrp.add(cone);
+            });
+            tGrp.add(foliageGrp);
+            mapGroup.add(tGrp);
+            animatedTerrain.push({ kind: 'sway', target: foliageGrp, amp: 0.045, phase: r * 1.3 + c * 0.8 });
+          } else if (tile === 'brush') {
+            const bGrp = new THREE.Group();
+            bGrp.position.set(x, 0.01, z);
+            const moss = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.36, 0.40, 0.05, 8),
+              new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.92 })
+            );
+            bGrp.add(moss);
+            const blades = new THREE.Group();
+            for (let k = 0; k < 7; k++) {
+              const ang = (k / 7) * Math.PI * 2;
+              const distR = k === 0 ? 0 : 0.18 + (k % 2) * 0.08;
+              const blade = new THREE.Mesh(
+                new THREE.ConeGeometry(0.075, 0.28 + (k % 3) * 0.05, 5),
+                new THREE.MeshStandardMaterial({ color: k % 2 === 0 ? 0x10b981 : 0x15803d, roughness: 0.68 })
+              );
+              blade.position.set(Math.cos(ang) * distR, 0.13, Math.sin(ang) * distR);
+              blade.rotation.z = Math.cos(ang) * 0.22;
+              blade.rotation.x = Math.sin(ang) * 0.22;
+              blade.castShadow = true;
+              blades.add(blade);
+            }
+            bGrp.add(blades);
+            mapGroup.add(bGrp);
+            animatedTerrain.push({ kind: 'sway', target: blades, amp: 0.07, phase: r * 0.7 + c * 1.9 });
+          } else if (tile === 'conduit') {
+            const cGrp = new THREE.Group();
+            cGrp.position.set(x, 0.01, z);
+            const dais = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.43, 0.07, 8), brassMat);
+            dais.position.y = 0.03;
+            const ringA = new THREE.Mesh(
+              new THREE.TorusGeometry(0.30, 0.022, 8, 24),
+              new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.55, metalness: 0.85, roughness: 0.2 })
+            );
+            ringA.rotation.x = Math.PI * 0.5;
+            ringA.position.y = 0.09;
+            const ringB = new THREE.Mesh(
+              new THREE.TorusGeometry(0.20, 0.018, 8, 20),
+              new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.75, metalness: 0.8, roughness: 0.2 })
+            );
+            ringB.position.y = 0.22;
+            const gemMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 1.1, roughness: 0.1, metalness: 0.3 });
+            const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.10, 0), gemMat);
+            gem.scale.set(0.8, 1.45, 0.8);
+            gem.position.y = 0.30;
+            const cLight = new THREE.PointLight(0xfbbf24, 1.38, 3.8, 2);
+            cLight.position.set(0, 0.52, 0);
+            cGrp.add(dais, ringA, ringB, gem, cLight);
+            mapGroup.add(cGrp);
+            animatedTerrain.push({ kind: 'conduit', ringA, ringB, gem, light: cLight, phase: r + c * 1.4 });
+          }
+
+          // Tactical Tile Overlay (Move / Attack / Danger Zone / Hover)
+          const ovGrp = new THREE.Group();
+          ovGrp.position.set(x, tile === 'water' ? -0.02 : 0.016, z);
+          const fillMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, depthWrite: false });
+          const fillMesh = new THREE.Mesh(overlayFillGeo, fillMat);
+          fillMesh.rotation.x = -Math.PI * 0.5;
+          const borderMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, depthWrite: false });
+          const borderMesh = new THREE.Mesh(overlayGeo, borderMat);
+          borderMesh.rotation.x = -Math.PI * 0.5;
+          borderMesh.rotation.z = Math.PI * 0.25;
+          ovGrp.add(fillMesh, borderMesh);
+          ovGrp.visible = false;
+          mapGroup.add(ovGrp);
+          tileOverlays[r][c] = { grp: ovGrp, fillMat, borderMat };
+        }
+      }
+    }
+
+    function getStandeeTexture(roleKey, tier, teamColor) {
+      const THREE = window.THREE;
+      const key = `${roleKey}:${tier}:${teamColor}:${Boolean(CUSTOM_PORTRAITS[roleKey]?.base)}`;
+      if (standeeTexCache.has(key)) return standeeTexCache.get(key);
+      const cv = document.createElement('canvas');
+      cv.width = 256; cv.height = 256;
+      const sc = cv.getContext('2d');
+      const tex = new THREE.CanvasTexture(cv);
+      if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+
+      const drawFrame = imgSource => {
+        sc.clearRect(0, 0, 256, 256);
+        sc.fillStyle = '#0f1522';
+        sc.beginPath();
+        sc.arc(128, 112, 98, Math.PI, 0);
+        sc.lineTo(226, 244);
+        sc.lineTo(30, 244);
+        sc.closePath();
+        sc.fill();
+        sc.save();
+        sc.clip();
+        if (imgSource) sc.drawImage(imgSource, 22, 12, 212, 232);
+        sc.restore();
+        sc.lineWidth = 9;
+        sc.strokeStyle = tier === 2 ? '#ef4444' : (tier === 1 ? '#f59e0b' : teamColor);
+        sc.stroke();
+        sc.lineWidth = 3;
+        sc.strokeStyle = '#d4a359';
+        sc.stroke();
+        tex.needsUpdate = true;
+      };
+
+      const customSet = CUSTOM_PORTRAITS[roleKey];
+      const customHit = customSet && ((tier === 2 && customSet.critical) || (tier === 1 && customSet.bloodied) || customSet.base);
+      if (customHit && customHit.img && customHit.img.complete) {
+        drawFrame(customHit.img);
+      } else {
+        drawFrame(null);
+        const rawWrapper = renderRolePortraitSvg(roleKey, tier, teamColor, 220, true);
+        const svgMatch = rawWrapper.match(/<svg[\s\S]*<\/svg>/);
+        if (svgMatch && typeof Image !== 'undefined') {
+          const svgImg = new Image();
+          svgImg.onload = () => drawFrame(svgImg);
+          svgImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMatch[0]);
+        }
+      }
+      standeeTexCache.set(key, tex);
+      return tex;
+    }
+
+    function buildSculptedRoleBody(roleKey, teamHex, wcScale) {
+      const THREE = window.THREE;
+      const body = new THREE.Group();
+      body.scale.setScalar(wcScale);
+      const teamCol = new THREE.Color(teamHex);
+      const armorMat = new THREE.MeshStandardMaterial({ color: 0x263145, roughness: 0.42, metalness: 0.72 });
+      const darkSteel = new THREE.MeshStandardMaterial({ color: 0x151c28, roughness: 0.5, metalness: 0.68 });
+      const clothMat = new THREE.MeshStandardMaterial({ color: teamCol, roughness: 0.68, metalness: 0.15 });
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a359, roughness: 0.28, metalness: 0.85 });
+      const glowMat = new THREE.MeshBasicMaterial({ color: teamCol });
+      const cast = m => { m.castShadow = true; m.receiveShadow = true; return m; };
+
+      if (roleKey === 'vanguard') {
+        const torso = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.20, 0.36, 8), armorMat));
+        torso.position.y = 0.26;
+        const cape = cast(new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.38, 0.05), clothMat));
+        cape.position.set(0, 0.24, -0.15);
+        cape.rotation.x = 0.14;
+        const pL = cast(new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), brassMat));
+        pL.position.set(-0.19, 0.39, 0);
+        const pR = pL.clone(); pR.position.x = 0.19;
+        const helm = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.125, 0.19, 8), armorMat));
+        helm.position.y = 0.53;
+        const crest = cast(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.11, 0.20), clothMat));
+        crest.position.set(0, 0.64, -0.01);
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.032, 0.05), glowMat);
+        visor.position.set(0, 0.53, 0.105);
+        const shield = cast(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.40, 0.055), darkSteel));
+        shield.position.set(-0.22, 0.29, 0.12);
+        shield.rotation.y = 0.35;
+        const boss = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), brassMat);
+        boss.position.set(-0.23, 0.30, 0.155);
+        const blade = cast(new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.42, 0.02), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 })));
+        blade.position.set(0.23, 0.40, 0.08);
+        blade.rotation.x = 0.35;
+        body.add(torso, cape, pL, pR, helm, crest, visor, shield, boss, blade);
+      } else if (roleKey === 'striker') {
+        const lean = new THREE.Group();
+        lean.rotation.x = 0.18;
+        const torso = cast(new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.38, 7), darkSteel));
+        torso.position.y = 0.26;
+        const scarf = cast(new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 6, 12), clothMat));
+        scarf.rotation.x = Math.PI * 0.5;
+        scarf.position.y = 0.42;
+        const hood = cast(new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 7), clothMat));
+        hood.position.set(0, 0.55, -0.01);
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+        eyeL.position.set(-0.04, 0.51, 0.10);
+        const eyeR = eyeL.clone(); eyeR.position.x = 0.04;
+        const dagMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: teamCol, emissiveIntensity: 0.65, metalness: 0.85, roughness: 0.15 });
+        const d1 = cast(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.34, 4), dagMat));
+        d1.position.set(-0.21, 0.30, 0.13);
+        d1.rotation.set(1.25, 0, -0.4);
+        const d2 = d1.clone();
+        d2.position.set(0.21, 0.30, 0.13);
+        d2.rotation.set(1.25, 0, 0.4);
+        lean.add(torso, scarf, hood, eyeL, eyeR, d1, d2);
+        body.add(lean);
+      } else if (roleKey === 'arcanist') {
+        const robe = cast(new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.48, 9), clothMat));
+        robe.position.y = 0.25;
+        const mantle = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.13, 0.14, 8), brassMat));
+        mantle.position.y = 0.43;
+        const head = cast(new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 10), darkSteel));
+        head.position.y = 0.55;
+        const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.026, 0.04), new THREE.MeshBasicMaterial({ color: 0xe879f9 }));
+        eyes.position.set(0, 0.55, 0.095);
+        const staff = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.72, 6), brassMat));
+        staff.position.set(0.22, 0.38, 0.06);
+        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), new THREE.MeshBasicMaterial({ color: 0xd8b4fe }));
+        orb.position.set(0.22, 0.76, 0.06);
+        const crownGrp = new THREE.Group();
+        crownGrp.position.y = 0.70;
+        for (let k = 0; k < 3; k++) {
+          const a = (k / 3) * Math.PI * 2;
+          const sh = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+          sh.position.set(Math.cos(a) * 0.17, 0, Math.sin(a) * 0.17);
+          crownGrp.add(sh);
+        }
+        body.userData.spinPart = crownGrp;
+        body.add(robe, mantle, head, eyes, staff, orb, crownGrp);
+      } else if (roleKey === 'catalyst') {
+        const vest = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.44, 8), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.3 })));
+        vest.position.y = 0.24;
+        const sash = cast(new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.42, 0.24), clothMat));
+        sash.position.y = 0.24;
+        const head = cast(new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), armorMat));
+        head.position.y = 0.53;
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.035, 0.04), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+        visor.position.set(0, 0.53, 0.10);
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.022, 8, 24), brassMat);
+        halo.position.set(0, 0.56, -0.09);
+        const scepter = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.62, 6), brassMat));
+        scepter.position.set(0.21, 0.35, 0.07);
+        const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+        gem.position.set(0.21, 0.69, 0.07);
+        body.add(vest, sash, head, visor, halo, scepter, gem);
+      } else {
+        const coat = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.38, 8), darkSteel));
+        coat.position.y = 0.24;
+        const pack = cast(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.14), armorMat));
+        pack.position.set(0, 0.29, -0.15);
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.26, 5), brassMat);
+        ant.position.set(-0.08, 0.52, -0.16);
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+        beacon.position.set(-0.08, 0.66, -0.16);
+        const head = cast(new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), armorMat));
+        head.position.y = 0.51;
+        const monocle = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.04, 8), new THREE.MeshBasicMaterial({ color: 0xfb923c }));
+        monocle.rotation.x = Math.PI * 0.5;
+        monocle.position.set(0.045, 0.52, 0.10);
+        const launcher = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.32, 8), brassMat));
+        launcher.rotation.x = Math.PI * 0.5;
+        launcher.position.set(0.20, 0.30, 0.12);
+        body.add(coat, pack, ant, beacon, head, monocle, launcher);
+      }
+      return body;
+    }
+
+    function updateUnitBadgeCanvas(rig, u, selected) {
+      const canM = isMyTurn() && u.owner === STATE.activePlayer && canUnitMove(u);
+      const canA = isMyTurn() && u.owner === STATE.activePlayer && canUnitAttack(u);
+      const sig = `${u.name}:${u.hp}/${u.maxHP}:${u.shield}:${selected}:${canM}:${canA}:${u.owner}`;
+      if (rig.badgeSig === sig) return;
+      rig.badgeSig = sig;
+      const cv = rig.badgeCanvas;
+      const bc = cv.getContext('2d');
+      bc.clearRect(0, 0, cv.width, cv.height);
+      const teamHex = getPlayerColor(u.owner);
+      const tier = getDialTier(u.hp, u.maxHP);
+      const barCol = tier === 0 ? '#10b981' : (tier === 1 ? '#f59e0b' : '#ef4444');
+
+      bc.fillStyle = 'rgba(10, 14, 22, 0.88)';
+      bc.strokeStyle = selected ? '#facc15' : teamHex;
+      bc.lineWidth = selected ? 4 : 2.5;
+      const rx = 8, ry = 8, rw = 240, rh = 68, rad = 14;
+      bc.beginPath();
+      bc.moveTo(rx + rad, ry);
+      bc.lineTo(rx + rw - rad, ry);
+      bc.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rad);
+      bc.lineTo(rx + rw, ry + rh - rad);
+      bc.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rad, ry + rh);
+      bc.lineTo(rx + rad, ry + rh);
+      bc.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rad);
+      bc.lineTo(rx, ry + rad);
+      bc.quadraticCurveTo(rx, ry, rx + rad, ry);
+      bc.closePath();
+      bc.fill();
+      bc.stroke();
+
+      bc.font = '800 20px -apple-system, BlinkMacSystemFont, sans-serif';
+      bc.fillStyle = '#f8fafc';
+      bc.textAlign = 'left';
+      bc.fillText(`${ROLES[u.role]?.symbol || ''} ${u.name.slice(0, 9)}`, 20, 34);
+
+      bc.font = '800 19px monospace';
+      bc.textAlign = 'right';
+      bc.fillStyle = u.shield > 0 ? '#7dd3fc' : '#f8fafc';
+      bc.fillText(u.shield > 0 ? `${u.hp}+${u.shield}` : `${u.hp}HP`, 236, 34);
+
+      bc.fillStyle = '#1e293b';
+      bc.fillRect(20, 46, 156, 12);
+      bc.fillStyle = barCol;
+      bc.fillRect(20, 46, Math.max(4, Math.round(156 * (u.hp / u.maxHP))), 12);
+
+      bc.fillStyle = canM ? '#2dd4bf' : '#334155';
+      bc.beginPath(); bc.arc(196, 52, 7, 0, Math.PI * 2); bc.fill();
+      bc.fillStyle = canA ? '#fb7185' : '#334155';
+      bc.beginPath(); bc.arc(218, 52, 7, 0, Math.PI * 2); bc.fill();
+      rig.badgeTex.needsUpdate = true;
+    }
+
+    function getOrCreateUnitRig(u) {
+      const THREE = window.THREE;
+      const wantStyle = STATE.pieceStyle || 'mini';
+      const tier = getDialTier(u.hp, u.maxHP);
+      const existing = unitRigs.get(u.id);
+      if (existing && existing.style === wantStyle && (wantStyle === 'mini' || existing.standeeTier === tier)) {
+        return existing;
+      }
+      if (existing) {
+        unitsGroup.remove(existing.root);
+        unitRigs.delete(u.id);
+      }
+
+      const wc = getWeightClass(u.maxHP);
+      const wcScale = wc.id === 'titan' ? 1.24 : (wc.id === 'champion' ? 1.10 : (wc.id === 'skirmisher' ? 0.98 : 0.86));
+      const teamHex = getPlayerColor(u.owner);
+      const teamCol = new THREE.Color(teamHex);
+
+      const root = new THREE.Group();
+      const baseRadius = 0.34 * Math.min(1.12, 0.88 + wcScale * 0.14);
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(baseRadius * 0.92, baseRadius * 1.04, 0.09, 20),
+        new THREE.MeshStandardMaterial({ color: 0x1b2232, roughness: 0.42, metalness: 0.78 })
+      );
+      plinth.position.y = 0.045;
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+
+      const teamRim = new THREE.Mesh(
+        new THREE.TorusGeometry(baseRadius * 0.98, 0.022, 8, 24),
+        new THREE.MeshBasicMaterial({ color: teamCol })
+      );
+      teamRim.rotation.x = Math.PI * 0.5;
+      teamRim.position.y = 0.088;
+
+      const selRing = new THREE.Mesh(
+        new THREE.RingGeometry(baseRadius * 1.12, baseRadius * 1.28, 24),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+      );
+      selRing.rotation.x = -Math.PI * 0.5;
+      selRing.position.y = 0.022;
+      selRing.visible = false;
+
+      const shieldDome = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(baseRadius * 1.38, 1),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.52 })
+      );
+      shieldDome.position.y = 0.42;
+      shieldDome.visible = false;
+
+      const surgeHalo = new THREE.Mesh(
+        new THREE.TorusGeometry(baseRadius * 1.15, 0.02, 6, 18),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+      );
+      surgeHalo.rotation.x = Math.PI * 0.5;
+      surgeHalo.position.y = 0.26;
+      surgeHalo.visible = false;
+
+      const figureAnchor = new THREE.Group();
+      figureAnchor.position.y = 0.08;
+      let figureMesh = null;
+      if (wantStyle === 'standee') {
+        const stTex = getStandeeTexture(u.role, tier, teamHex);
+        const card = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.74 * wcScale, 0.84 * wcScale),
+          new THREE.MeshBasicMaterial({ map: stTex, transparent: true, side: THREE.DoubleSide })
+        );
+        card.position.y = 0.40 * wcScale;
+        card.castShadow = true;
+        figureAnchor.add(card);
+        figureMesh = card;
+      } else {
+        figureMesh = buildSculptedRoleBody(u.role, teamHex, wcScale);
+        figureAnchor.add(figureMesh);
+      }
+
+      const badgeCanvas = document.createElement('canvas');
+      badgeCanvas.width = 256; badgeCanvas.height = 84;
+      const badgeTex = new THREE.CanvasTexture(badgeCanvas);
+      const badgeSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex, transparent: true, depthTest: false }));
+      badgeSprite.scale.set(0.98, 0.32, 1);
+      badgeSprite.position.y = 0.94 * wcScale + 0.16;
+      badgeSprite.renderOrder = 10;
+
+      root.add(plinth, teamRim, selRing, shieldDome, surgeHalo, figureAnchor, badgeSprite);
+      unitsGroup.add(root);
+
+      const rig = {
+        root, plinth, selRing, shieldDome, surgeHalo, figureAnchor, figureMesh,
+        badgeCanvas, badgeTex, badgeSprite, badgeSig: '',
+        style: wantStyle, standeeTier: tier, wcScale, curYaw: 0
+      };
+      unitRigs.set(u.id, rig);
+      return rig;
+    }
+
+    function updateTacticalOverlays(now) {
+      const sel = STATE.units.find(u => u.id === STATE.selectedUnitId && u.alive);
+      const myTurn = isMyTurn() && !STATE.gameOver;
+      const reachSet = new Set();
+      const atkSet = new Set();
+      const spSet = new Set();
+      const deployOwner = (myTurn && sel && STATE.freeDeployActive[sel.owner]) ? sel.owner : null;
+
+      if (myTurn && sel && sel.owner === STATE.activePlayer) {
+        if (STATE.actionMode === 'normal') {
+          if (canUnitMove(sel)) getReachableTiles(sel).forEach(t => reachSet.add(`${t.r},${t.c}`));
+          if (canUnitAttack(sel)) getAttackableTargets(sel).forEach(t => atkSet.add(`${t.r},${t.c}`));
+        } else if (STATE.actionMode === 'special' && STATE.ap >= 2) {
+          if (sel.role === 'striker' && canUnitAttack(sel)) getAttackableTargets(sel, 1).forEach(t => spSet.add(`${t.r},${t.c}`));
+          else if (sel.role === 'arcanist' && canUnitAttack(sel)) getAttackableTargets(sel, 4).forEach(t => spSet.add(`${t.r},${t.c}`));
+          else if (sel.role === 'catalyst') STATE.units.filter(x => x.alive && x.owner === sel.owner && x.id !== sel.id && dist(sel.r, sel.c, x.r, x.c) <= 3).forEach(t => spSet.add(`${t.r},${t.c}`));
+          else if (sel.role === 'saboteur') getSaboteurMineTiles(sel).forEach(t => spSet.add(`${t.r},${t.c}`));
+        } else if (STATE.actionMode === 'card' && STATE.activeCardIndex !== null) {
+          const card = STATE.hands[STATE.activePlayer]?.[STATE.activeCardIndex];
+          const valid = getCardValidTargets(card, sel);
+          valid.tiles.forEach(t => spSet.add(`${t.r},${t.c}`));
+          valid.units.forEach(u => spSet.add(`${u.r},${u.c}`));
+        }
+      }
+      const dz = (!STATE.gameOver && STATE.showDangerZone) ? computeDangerZone() : null;
+      const pulse = 0.55 + 0.35 * Math.sin(now * 2.2);
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const ov = tileOverlays[r]?.[c];
+          if (!ov) continue;
+          const key = `${r},${c}`;
+          const isHov = STATE.hoverCell && STATE.hoverCell.r === r && STATE.hoverCell.c === c;
+          const inDz = Boolean(dz && dz[r]?.[c] && !isImpassable(STATE.grid[r][c]));
+          let show = false, fCol = 0x38bdf8, fOp = 0, bCol = 0x38bdf8, bOp = 0;
+
+          if (inDz) {
+            show = true; fCol = 0xf43f5e; fOp = 0.22; bCol = 0xfda4af; bOp = 0.45;
+          }
+          if (deployOwner && isInDeployZone(deployOwner, r, c) && !isImpassable(STATE.grid[r][c]) && !unitAt(r, c)) {
+            show = true; fCol = 0x38bdf8; fOp = 0.16; bCol = 0x7dd3fc; bOp = 0.52;
+          }
+          if (reachSet.has(key)) {
+            show = true; fCol = inDz ? 0xf97316 : 0x14b8a6; fOp = 0.22; bCol = inDz ? 0xfdba74 : 0x5eead4; bOp = 0.78;
+          }
+          if (atkSet.has(key)) {
+            show = true; fCol = 0xf43f5e; fOp = 0.28 * pulse; bCol = 0xfda4af; bOp = 0.92;
+          }
+          if (spSet.has(key)) {
+            show = true; fCol = 0xfacc15; fOp = 0.26 * pulse; bCol = 0xfde047; bOp = 0.92;
+          }
+          if (isHov) {
+            show = true; bCol = 0xffffff; bOp = 0.95; fOp = Math.max(fOp, 0.12);
+          }
+
+          ov.grp.visible = show;
+          if (show) {
+            ov.fillMat.color.setHex(fCol);
+            ov.fillMat.opacity = fOp;
+            ov.borderMat.color.setHex(bCol);
+            ov.borderMat.opacity = bOp;
+          }
+        }
+      }
+
+      // 3D Synergy Bond & Flanker Energy Arcs
+      const synLinks = [];
+      STATE.units.filter(u => u.alive).forEach(u => {
+        const wc = getWeightClass(u.maxHP);
+        if (wc.id === 'swarm') {
+          STATE.units.filter(a => a.alive && a.owner === u.owner && a.id > u.id && dist(a.r, a.c, u.r, u.c) === 1)
+            .forEach(a => synLinks.push({ r1: u.r, c1: u.c, r2: a.r, c2: a.c, col: 0x38bdf8 }));
+        }
+      });
+      if (sel && sel.alive && getWeightClass(sel.maxHP).id === 'skirmisher') {
+        const hUnit = STATE.hoverCell ? unitAt(STATE.hoverCell.r, STATE.hoverCell.c) : null;
+        if (hUnit && hUnit.owner !== sel.owner) {
+          STATE.units.filter(a => a.alive && a.owner === sel.owner && a.id !== sel.id && dist(a.r, a.c, hUnit.r, hUnit.c) === 1)
+            .forEach(a => synLinks.push({ r1: a.r, c1: a.c, r2: hUnit.r, c2: hUnit.c, col: 0xfbbf24 }));
+        }
+      }
+      const synSig = synLinks.map(l => `${l.r1},${l.c1}-${l.r2},${l.c2}:${l.col}`).join('|');
+      if (synSig !== lastSynergySig) {
+        lastSynergySig = synSig;
+        clearGroup(synergyGroup);
+        const THREE = window.THREE;
+        synLinks.forEach(l => {
+          const p1 = gridToWorld(l.r1, l.c1), p2 = gridToWorld(l.r2, l.c2);
+          const curve = new THREE.QuadraticBezierCurve3(
+            new THREE.Vector3(p1.x, 0.36, p1.z),
+            new THREE.Vector3((p1.x + p2.x) * 0.5, 0.78, (p1.z + p2.z) * 0.5),
+            new THREE.Vector3(p2.x, 0.36, p2.z)
+          );
+          const tube = new THREE.Mesh(
+            new THREE.TubeGeometry(curve, 16, 0.024, 6, false),
+            new THREE.MeshBasicMaterial({ color: l.col, transparent: true, opacity: 0.85 })
+          );
+          synergyGroup.add(tube);
+        });
+      }
+    }
+
+    function syncMines3d(now) {
+      const THREE = window.THREE;
+      const mines = STATE.mines || [];
+      while (mineMeshes.length > mines.length) {
+        const m = mineMeshes.pop();
+        minesGroup.remove(m.grp);
+      }
+      while (mineMeshes.length < mines.length) {
+        const grp = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.22, 0.06, 8),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.3 })
+        );
+        body.position.y = 0.03;
+        const led = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+        led.position.y = 0.07;
+        grp.add(body, led);
+        minesGroup.add(grp);
+        mineMeshes.push({ grp, led });
+      }
+      mines.forEach((m, i) => {
+        const { x, z } = gridToWorld(m.r, m.c);
+        const item = mineMeshes[i];
+        item.grp.position.set(x, 0.01, z);
+        const blink = Math.sin(now * 3.5 + i) > 0.2;
+        item.led.material.color.setHex(blink ? 0xfde047 : 0xf97316);
+      });
+    }
+
+    function getDieMaterials(accentHex = '#d4a359') {
+      if (dieFaceMaterialsCache.has(accentHex)) return dieFaceMaterialsCache.get(accentHex);
+      const THREE = window.THREE;
+      // BoxGeometry order: +X(3), -X(4), +Y(1), -Y(6), +Z(2), -Z(5)
+      const faceVals = [3, 4, 1, 6, 2, 5];
+      const pipCoords = {
+        1: [[0.5, 0.5]],
+        2: [[0.28, 0.28], [0.72, 0.72]],
+        3: [[0.26, 0.26], [0.5, 0.5], [0.74, 0.74]],
+        4: [[0.28, 0.28], [0.72, 0.28], [0.28, 0.72], [0.72, 0.72]],
+        5: [[0.26, 0.26], [0.74, 0.26], [0.5, 0.5], [0.26, 0.74], [0.74, 0.74]],
+        6: [[0.28, 0.24], [0.72, 0.24], [0.28, 0.5], [0.72, 0.5], [0.28, 0.76], [0.72, 0.76]]
+      };
+      const mats = faceVals.map(v => {
+        const cv = document.createElement('canvas');
+        cv.width = 128; cv.height = 128;
+        const dc = cv.getContext('2d');
+        dc.fillStyle = v === 6 ? '#1e1b2e' : '#151b28';
+        dc.fillRect(0, 0, 128, 128);
+        dc.strokeStyle = v === 6 ? '#facc15' : accentHex;
+        dc.lineWidth = 10;
+        dc.strokeRect(6, 6, 116, 116);
+        dc.fillStyle = v === 6 ? '#fde047' : '#f8fafc';
+        (pipCoords[v] || []).forEach(([px, py]) => {
+          dc.beginPath();
+          dc.arc(px * 128, py * 128, 11, 0, Math.PI * 2);
+          dc.fill();
+        });
+        const tex = new THREE.CanvasTexture(cv);
+        return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.28, metalness: 0.35 });
+      });
+      dieFaceMaterialsCache.set(accentHex, mats);
+      return mats;
+    }
+
+    function getTopFaceQuaternion(val, restYaw) {
+      const THREE = window.THREE;
+      const faceEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+      if (val === 1) faceEuler.set(0, 0, 0);
+      else if (val === 6) faceEuler.set(Math.PI, 0, 0);
+      else if (val === 2) faceEuler.set(-Math.PI * 0.5, 0, 0);
+      else if (val === 5) faceEuler.set(Math.PI * 0.5, 0, 0);
+      else if (val === 3) faceEuler.set(0, 0, Math.PI * 0.5);
+      else if (val === 4) faceEuler.set(0, 0, -Math.PI * 0.5);
+      const qFace = new THREE.Quaternion().setFromEuler(faceEuler);
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), restYaw);
+      return qYaw.multiply(qFace);
+    }
+
+    function spawnDice3d(roll) {
+      if (!isActive() || !diceGroup) return;
+      const THREE = window.THREE;
+      clearGroup(diceGroup);
+      dice3d = [];
+      const mats = getDieMaterials(roll.sum === 12 ? '#facc15' : '#d4a359');
+      const geo = new THREE.BoxGeometry(0.36, 0.36, 0.36);
+      [roll.d1, roll.d2].forEach((val, idx) => {
+        const mesh = new THREE.Mesh(geo, mats);
+        mesh.castShadow = true;
+        const side = idx === 0 ? -0.34 : 0.34;
+        mesh.position.set(duelFocusX + side - 0.9, 1.85 + idx * 0.25, duelFocusZ + 0.85);
+        const restQuat = getTopFaceQuaternion(val, (idx === 0 ? 0.28 : -0.36));
+        diceGroup.add(mesh);
+        dice3d.push({
+          mesh,
+          vx: (0.9 - idx * 0.12) * 0.045,
+          vy: 0.02,
+          vz: -0.042,
+          spinX: (idx === 0 ? 1 : -1) * 0.42,
+          spinZ: 0.36,
+          restQuat,
+          settled: false,
+          life: 2.75
+        });
+      });
+    }
+
+    function spawnBeam3d(r1, c1, r2, c2, color) {
+      if (!ready || !vfxGroup) return;
+      const THREE = window.THREE;
+      const p1 = gridToWorld(r1, c1), p2 = gridToWorld(r2, c2);
+      const vStart = new THREE.Vector3(p1.x, 0.42, p1.z);
+      const vEnd = new THREE.Vector3(p2.x, 0.42, p2.z);
+      const dir = new THREE.Vector3().subVectors(vEnd, vStart);
+      const len = Math.max(0.1, dir.length());
+      const grp = new THREE.Group();
+      const outer = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.075, 0.075, len, 8),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.55 })
+      );
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.028, 0.028, len, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 })
+      );
+      grp.add(outer, core);
+      grp.position.copy(vStart).addScaledVector(dir, 0.5);
+      grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+      vfxGroup.add(grp);
+      vfx3d.push({ kind: 'beam', mesh: grp, mats: [outer.material, core.material], life: 1.0 });
+    }
+
+    function spawnSlash3d(r1, c1, r2, c2, color) {
+      if (!ready || !vfxGroup) return;
+      const THREE = window.THREE;
+      const p2 = gridToWorld(r2, c2);
+      const ang = Math.atan2(r2 - r1, c2 - c1);
+      const arc = new THREE.Mesh(
+        new THREE.RingGeometry(0.28, 0.54, 18, 1, -Math.PI * 0.45, Math.PI * 0.9),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(color), side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
+      );
+      arc.position.set(p2.x, 0.44, p2.z);
+      arc.rotation.x = Math.PI * 0.38;
+      arc.rotation.z = -ang;
+      vfxGroup.add(arc);
+      vfx3d.push({ kind: 'slash', mesh: arc, mats: [arc.material], life: 1.0 });
+    }
+
+    function spawnShockwave3d(r, c, color, scale = 0.8) {
+      if (!ready || !vfxGroup) return;
+      const THREE = window.THREE;
+      const p = gridToWorld(r, c);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.16, 0.27, 24),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(color), side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      ring.rotation.x = -Math.PI * 0.5;
+      ring.position.set(p.x, 0.04, p.z);
+      vfxGroup.add(ring);
+      vfx3d.push({ kind: 'wave', mesh: ring, mats: [ring.material], scale, life: 1.0 });
+    }
+
+    function spawnParticles3d(r, c, color, count = 12, speed = 3.0) {
+      if (!ready || !vfxGroup) return;
+      const THREE = window.THREE;
+      const p = gridToWorld(r, c);
+      const col = new THREE.Color(color);
+      const n = Math.min(20, count);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + Math.random() * 0.4;
+        const sp = (0.03 + Math.random() * 0.05) * (speed / 3.0);
+        const mat = new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0xffffff : col, transparent: true, opacity: 1 });
+        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 0), mat);
+        shard.position.set(p.x, 0.34, p.z);
+        vfxGroup.add(shard);
+        vfx3d.push({
+          kind: 'spark',
+          mesh: shard,
+          mats: [mat],
+          vx: Math.cos(a) * sp,
+          vy: 0.055 + Math.random() * 0.065,
+          vz: Math.sin(a) * sp,
+          life: 1.0
+        });
+      }
+    }
+
+    function spawnFloat3d(r, c, text, color) {
+      if (!ready || !vfxGroup) return;
+      const THREE = window.THREE;
+      const cv = document.createElement('canvas');
+      cv.width = 320; cv.height = 64;
+      const fc = cv.getContext('2d');
+      fc.font = '800 26px monospace';
+      fc.textAlign = 'center';
+      fc.lineWidth = 6;
+      fc.strokeStyle = 'rgba(8, 11, 18, 0.95)';
+      fc.strokeText(text, 160, 42);
+      fc.fillStyle = color || '#f8fafc';
+      fc.fillText(text, 160, 42);
+      const tex = new THREE.CanvasTexture(cv);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      const spr = new THREE.Sprite(mat);
+      const p = gridToWorld(r, c);
+      spr.position.set(p.x, 1.18, p.z);
+      spr.scale.set(1.55, 0.31, 1);
+      spr.renderOrder = 15;
+      vfxGroup.add(spr);
+      vfx3d.push({ kind: 'float', mesh: spr, mats: [mat], life: 1.0 });
+    }
+
+    function spawnDustStep(r, c) {
+      spawnShockwave3d(r, c, '#94a3b8', 0.42);
+    }
+
+    function focusDuel(attacker, target, strength = 0.5) {
+      const p1 = gridToWorld(attacker.r, attacker.c);
+      const p2 = gridToWorld(target.r, target.c);
+      duelFocusX = (p1.x + p2.x) * 0.5 * 0.38;
+      duelFocusZ = (p1.z + p2.z) * 0.5 * 0.38;
+      duelFocusLife = 1.0;
+      camZoomPunch = Math.max(camZoomPunch, 0.11 * strength);
+    }
+
+    function renderFrame(nowMs, inHitStop) {
+      if (!ensureInit()) return;
+      const wrap = document.getElementById('boardWrap');
+      if (wrap && !wrap.classList.contains('mode-3d')) resize();
+      if (c3d.width < 100 || Math.abs(c3d.clientWidth - c3d.width / renderer.getPixelRatio()) > 4) resize();
+
+      rebuildMapIfNeeded();
+      const now = nowMs * 0.004;
+
+      // Animate 3D Terrain & Dynamic PointLights
+      animatedTerrain.forEach(item => {
+        if (item.kind === 'sway') {
+          item.target.rotation.z = Math.sin(now * 0.62 + item.phase) * item.amp;
+          item.target.rotation.x = Math.cos(now * 0.48 + item.phase) * (item.amp * 0.55);
+        } else if (item.kind === 'water') {
+          item.mesh.position.y = item.baseY + Math.sin(now * 0.9 + item.phase) * 0.014;
+          item.mesh.material.emissiveIntensity = 0.28 + 0.16 * Math.sin(now * 1.1 + item.phase);
+        } else if (item.kind === 'conduit') {
+          item.ringA.rotation.z = now * 0.55 + item.phase;
+          item.ringB.rotation.x = now * 0.8 + item.phase;
+          item.ringB.rotation.y = -now * 0.65;
+          item.gem.rotation.y = now * 1.1;
+          item.gem.position.y = 0.30 + Math.sin(now * 1.3 + item.phase) * 0.04;
+          item.light.intensity = 1.22 + Math.sin(now * 1.5 + item.phase) * 0.28;
+        } else if (item.kind === 'rift') {
+          item.ring1.rotation.z = -now * 0.85 + item.phase;
+          item.ring2.rotation.z = now * 1.35 + item.phase;
+          item.core.rotation.y = now * 1.6;
+          item.light.intensity = item.baseInt + Math.sin(now * 1.9 + item.phase) * 0.32;
+        } else if (item.kind === 'pillar') {
+          item.veinMat.emissiveIntensity = 0.65 + 0.35 * Math.sin(now * 0.95 + item.phase);
+        }
+      });
+
+      if (dustPoints) {
+        dustPoints.rotation.y = now * 0.035;
+      }
+
+      updateTacticalOverlays(now);
+      syncMines3d(now);
+
+      // Sync Living Units & Remove Felled Units
+      const aliveIds = new Set();
+      STATE.units.forEach(u => {
+        if (!u.alive) return;
+        aliveIds.add(u.id);
+        if (!u.strideQueue || !u.strideQueue.length) {
+          u.drawX += (u.c - u.drawX) * 0.24;
+          u.drawY += (u.r - u.drawY) * 0.24;
+        }
+        u.lunge3d = (u.lunge3d || 0) * (inHitStop ? 1 : 0.78);
+        u.recoil3d = (u.recoil3d || 0) * (inHitStop ? 1 : 0.80);
+        if (u.hitFlash > 0 && !inHitStop) u.hitFlash = Math.max(0, u.hitFlash - 0.08);
+
+        const rig = getOrCreateUnitRig(u);
+        const { x, z } = gridToWorld(u.drawY, u.drawX);
+        const lungeOffX = Math.cos(u.facingYaw || 0) * (u.lunge3d || 0) * 0.34;
+        const lungeOffZ = Math.sin(u.facingYaw || 0) * (u.lunge3d || 0) * 0.34;
+        const recOffX = Math.cos(u.recoilYaw || 0) * (u.recoil3d || 0) * 0.14;
+        const recOffZ = Math.sin(u.recoilYaw || 0) * (u.recoil3d || 0) * 0.14;
+        const hitJitter = u.hitFlash > 0 ? Math.sin(u.hitFlash * 30) * 0.05 : 0;
+
+        rig.root.position.set(x + lungeOffX + recOffX + hitJitter, (u.strideHop || 0), z + lungeOffZ + recOffZ);
+
+        const selected = u.id === STATE.selectedUnitId;
+        rig.selRing.visible = selected;
+        if (selected) rig.selRing.rotation.z = now * 0.8;
+
+        rig.shieldDome.visible = u.shield > 0;
+        if (u.shield > 0) rig.shieldDome.rotation.y = now * 0.45;
+
+        rig.surgeHalo.visible = (u.surgeBonus || 0) > 0;
+        if (rig.surgeHalo.visible) rig.surgeHalo.rotation.z = -now * 1.4;
+
+        const bob = Math.sin(now * 1.15 + u.id * 1.7) * 0.022;
+        rig.figureAnchor.position.y = 0.08 + Math.max(0, bob);
+        if (rig.style === 'standee') {
+          rig.figureAnchor.rotation.y = camYaw;
+        } else {
+          const defaultYaw = u.owner === 1 ? 0 : Math.PI;
+          const wantThreeYaw = Math.PI * 0.5 - (u.facingYaw !== undefined ? u.facingYaw : defaultYaw);
+          let diff = wantThreeYaw - rig.curYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          rig.curYaw += diff * 0.22;
+          rig.figureAnchor.rotation.y = rig.curYaw;
+          if (rig.figureMesh?.userData?.spinPart) {
+            rig.figureMesh.userData.spinPart.rotation.y = now * 1.2;
+          }
+        }
+
+        updateUnitBadgeCanvas(rig, u, selected);
+      });
+
+      for (const [id, rig] of [...unitRigs.entries()]) {
+        if (!aliveIds.has(id)) {
+          unitsGroup.remove(rig.root);
+          unitRigs.delete(id);
+        }
+      }
+
+      // Step 3D Combat VFX
+      if (!inHitStop) {
+        for (let i = vfx3d.length - 1; i >= 0; i--) {
+          const v = vfx3d[i];
+          if (v.kind === 'beam') {
+            v.life -= 0.075;
+            v.mats[0].opacity = Math.max(0, v.life * 0.6);
+            v.mats[1].opacity = Math.max(0, v.life);
+          } else if (v.kind === 'slash') {
+            v.life -= 0.08;
+            v.mesh.scale.setScalar(1 + (1 - v.life) * 0.45);
+            v.mats[0].opacity = Math.max(0, v.life);
+          } else if (v.kind === 'wave') {
+            v.life -= 0.055;
+            const s = 1 + (1 - v.life) * 2.8 * v.scale;
+            v.mesh.scale.setScalar(s);
+            v.mats[0].opacity = Math.max(0, v.life * 0.85);
+          } else if (v.kind === 'spark') {
+            v.life -= 0.042;
+            v.mesh.position.x += v.vx;
+            v.mesh.position.y += v.vy;
+            v.mesh.position.z += v.vz;
+            v.vy -= 0.0055;
+            if (v.mesh.position.y < 0.04) { v.mesh.position.y = 0.04; v.vy *= -0.45; }
+            v.mesh.rotation.x += 0.2;
+            v.mesh.rotation.y += 0.25;
+            v.mats[0].opacity = Math.max(0, v.life);
+          } else if (v.kind === 'float') {
+            v.life -= 0.022;
+            v.mesh.position.y += 0.012;
+            v.mats[0].opacity = Math.max(0, v.life);
+          }
+          if (v.life <= 0) {
+            vfxGroup.remove(v.mesh);
+            vfx3d.splice(i, 1);
+          }
+        }
+
+        // Step 3D Tumbling Tabletop Dice
+        for (let i = dice3d.length - 1; i >= 0; i--) {
+          const d = dice3d[i];
+          d.life -= 0.016;
+          if (!d.settled) {
+            d.mesh.position.x += d.vx;
+            d.mesh.position.z += d.vz;
+            d.mesh.position.y += d.vy;
+            d.vy -= 0.0085;
+            d.mesh.rotation.x += d.spinX;
+            d.mesh.rotation.z += d.spinZ;
+            if (d.mesh.position.y <= 0.185) {
+              d.mesh.position.y = 0.185;
+              if (Math.abs(d.vy) > 0.032) {
+                d.vy = -d.vy * 0.46;
+                d.vx *= 0.62;
+                d.vz *= 0.62;
+                d.spinX *= 0.55;
+                d.spinZ *= 0.55;
+              } else {
+                d.settled = true;
+                d.mesh.quaternion.copy(d.restQuat);
+              }
+            }
+          } else {
+            d.mesh.quaternion.slerp(d.restQuat, 0.35);
+          }
+          if (d.life <= 0) {
+            diceGroup.remove(d.mesh);
+            dice3d.splice(i, 1);
+          }
+        }
+      }
+
+      // Smooth Camera Orbit, Duel Focus & Impact Shake
+      camYaw += (camTargetYaw - camYaw) * 0.14;
+      camPitch += (camTargetPitch - camPitch) * 0.14;
+      camZoom += (camTargetZoom - camZoom) * 0.16;
+      if (duelFocusLife > 0 && !inHitStop) duelFocusLife = Math.max(0, duelFocusLife - 0.028);
+      if (camZoomPunch > 0.002 && !inHitStop) camZoomPunch *= 0.90; else if (!inHitStop) camZoomPunch = 0;
+
+      const wantFx = duelFocusLife > 0 ? duelFocusX * duelFocusLife : 0;
+      const wantFz = duelFocusLife > 0 ? duelFocusZ * duelFocusLife : 0;
+      camFocusX += (wantFx - camFocusX) * 0.14;
+      camFocusZ += (wantFz - camFocusZ) * 0.14;
+
+      const span = Math.max(COLS, ROWS * 1.18);
+      const effZoom = Math.max(0.55, camZoom - camZoomPunch);
+      const radius = span * 1.14 * effZoom;
+      let shakeX = 0, shakeY = 0;
+      if ((STATE.boardShake || 0) > 0.2) {
+        shakeX = (Math.random() - 0.5) * STATE.boardShake * 0.018;
+        shakeY = (Math.random() - 0.5) * STATE.boardShake * 0.018;
+        if (!inHitStop) STATE.boardShake *= 0.84;
+      } else {
+        STATE.boardShake = 0;
+      }
+
+      camera.position.set(
+        camFocusX + Math.sin(camYaw) * Math.cos(camPitch) * radius + shakeX,
+        Math.sin(camPitch) * radius + shakeY,
+        camFocusZ + Math.cos(camYaw) * Math.cos(camPitch) * radius
+      );
+      camera.lookAt(camFocusX, 0.14, camFocusZ);
+      renderer.render(scene, camera);
+    }
+
+    function pickCellFromEvent(e) {
+      if (!ready || !raycaster || !camera || !tileHitMeshes.length) return null;
+      const rect = c3d.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return null;
+      mouseNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouseNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouseNdc, camera);
+      const hits = raycaster.intersectObjects(tileHitMeshes, false);
+      if (hits.length > 0 && hits[0].object?.userData) {
+        return hits[0].object.userData;
+      }
+      return null;
+    }
+
+    function bindPointerControls() {
+      if (!c3d) return;
+      let dragging = false, movedDist = 0, lastX = 0, lastY = 0;
+      c3d.addEventListener('contextmenu', e => e.preventDefault());
+      c3d.addEventListener('pointerdown', e => {
+        dragging = true;
+        movedDist = 0;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      window.addEventListener('pointerup', () => { dragging = false; });
+      c3d.addEventListener('pointermove', e => {
+        if (!isActive()) return;
+        if (dragging) {
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          movedDist += Math.hypot(dx, dy);
+          if (movedDist > 6 || e.buttons === 2 || e.shiftKey) {
+            camTargetYaw -= dx * 0.0075;
+            camTargetPitch = Math.max(0.52, Math.min(1.36, camTargetPitch + dy * 0.0055));
+            return;
+          }
+        }
+        const cell = pickCellFromEvent(e);
+        if (cell) handleBoardHoverCell(cell.r, cell.c);
+        else clearBoardHover();
+      });
+      c3d.addEventListener('pointerleave', clearBoardHover);
+      c3d.addEventListener('click', e => {
+        if (!isActive() || movedDist > 7) return;
+        const cell = pickCellFromEvent(e);
+        if (cell) handleBoardClickCell(cell.r, cell.c);
+      });
+      c3d.addEventListener('wheel', e => {
+        if (!isActive()) return;
+        e.preventDefault();
+        camTargetZoom = Math.max(0.64, Math.min(1.42, camTargetZoom + (e.deltaY > 0 ? 0.07 : -0.07)));
+      }, { passive: false });
+    }
+
+    function orbitBy(delta) { camTargetYaw += delta; }
+    function cyclePitch() {
+      pitchIdx = (pitchIdx + 1) % PITCH_PRESETS.length;
+      camTargetPitch = PITCH_PRESETS[pitchIdx];
+    }
+    function resetCamera() {
+      camTargetYaw = 0;
+      pitchIdx = 0;
+      camTargetPitch = PITCH_PRESETS[0];
+      camTargetZoom = 1.0;
+    }
+    function invalidateUnits() {
+      for (const [, rig] of unitRigs.entries()) unitsGroup?.remove(rig.root);
+      unitRigs.clear();
+    }
+
+    return {
+      isActive, resize, renderFrame, orbitBy, cyclePitch, resetCamera, invalidateUnits,
+      spawnDice3d, spawnBeam: spawnBeam3d, spawnSlash: spawnSlash3d,
+      spawnShockwave: spawnShockwave3d, spawnParticles: spawnParticles3d,
+      spawnFloat: spawnFloat3d, spawnDustStep, focusDuel
+    };
+  })();
+
+  function spawn3dDiceRoll(roll) {
+    Fracture3D.spawnDice3d(roll);
+  }
+  function trigger3dDuelFocus(attacker, target, strength) {
+    Fracture3D.focusDuel(attacker, target, strength);
+  }
+
+  function syncView3dBtn() {
+    const btn = document.getElementById('view3dBtn');
+    const styleBtn = document.getElementById('camPieceStyleBtn');
+    const paceBtn = document.getElementById('camFastAnimBtn');
+    const active3d = Fracture3D.isActive();
+    if (btn) {
+      btn.textContent = active3d ? '3D: ON [V]' : '2D GRID [V]';
+      btn.style.borderColor = active3d ? 'rgba(212,163,89,0.75)' : 'var(--border-hi)';
+      btn.style.color = active3d ? 'var(--brass)' : 'var(--muted)';
+    }
+    if (styleBtn) {
+      styleBtn.textContent = STATE.pieceStyle === 'standee' ? 'STYLE: HD-2D' : 'STYLE: 3D MINI';
+    }
+    if (paceBtn) {
+      paceBtn.textContent = STATE.fastAnim ? 'PACE: FAST' : 'PACE: CINEMATIC';
+    }
+    document.getElementById('boardWrap')?.classList.toggle('mode-3d', active3d);
+  }
+
+  function toggleView3d(force = null) {
+    STATE.view3d = force !== null ? Boolean(force) : !STATE.view3d;
+    try { localStorage.setItem(VIEW3D_PREF_KEY, STATE.view3d ? '1' : '0'); } catch (_) {}
+    syncView3dBtn();
+    resizeCanvas();
+  }
+
+  document.getElementById('view3dBtn')?.addEventListener('click', () => { Sound.click(); toggleView3d(); });
+  document.getElementById('camOrbitLeftBtn')?.addEventListener('click', () => { Sound.click(); Fracture3D.orbitBy(-Math.PI * 0.25); });
+  document.getElementById('camOrbitRightBtn')?.addEventListener('click', () => { Sound.click(); Fracture3D.orbitBy(Math.PI * 0.25); });
+  document.getElementById('camPitchBtn')?.addEventListener('click', () => { Sound.click(); Fracture3D.cyclePitch(); });
+  document.getElementById('camPieceStyleBtn')?.addEventListener('click', () => {
+    Sound.click();
+    STATE.pieceStyle = STATE.pieceStyle === 'standee' ? 'mini' : 'standee';
+    try { localStorage.setItem(PIECE_STYLE_KEY, STATE.pieceStyle); } catch (_) {}
+    Fracture3D.invalidateUnits();
+    syncView3dBtn();
+  });
+  document.getElementById('camFastAnimBtn')?.addEventListener('click', () => {
+    Sound.click();
+    STATE.fastAnim = !STATE.fastAnim;
+    try { localStorage.setItem(FAST_ANIM_KEY, STATE.fastAnim ? '1' : '0'); } catch (_) {}
+    syncView3dBtn();
+  });
+  document.getElementById('camResetBtn')?.addEventListener('click', () => { Sound.click(); Fracture3D.resetCamera(); });
 
   /* ============================================================================
      11. UI RENDERING (HUD, INSPECTOR, ROSTER, HAND, LEADERBOARD, LOG/CHAT)
@@ -7303,6 +8951,7 @@
     endBtn.disabled = !isMyTurn();
     undoBtn.disabled = !(isMyTurn() && STATE.lastMove);
     syncDangerZoneBtn();
+    syncView3dBtn();
 
     const cpBadge = document.getElementById('cpScoreBadge');
     if (cpBadge) {
@@ -7765,7 +9414,17 @@
       return;
     }
     if (!screens.battle.classList.contains('active')) return;
-    if (e.code === 'KeyX') {
+    if (e.code === 'KeyV') {
+      Sound.click();
+      toggleView3d();
+    } else if (e.code === 'KeyQ' && Fracture3D.isActive()) {
+      Fracture3D.orbitBy(-Math.PI * 0.22);
+    } else if (e.code === 'KeyE' && Fracture3D.isActive()) {
+      Fracture3D.orbitBy(Math.PI * 0.22);
+    } else if (e.code === 'KeyR' && Fracture3D.isActive()) {
+      Sound.click();
+      Fracture3D.resetCamera();
+    } else if (e.code === 'KeyX') {
       Sound.click();
       toggleDangerZone();
     } else if (e.code === 'KeyL') {
@@ -7897,9 +9556,20 @@
   /* ============================================================================
      13. WHAT'S NEW / VERSION CHANGELOG MODAL
      ============================================================================ */
-  const APP_VERSION = '4.2';
+  const APP_VERSION = '5.0';
   const SEEN_VER_KEY = 'fracture_seen_version_v1';
   const CHANGELOG = [
+    {
+      ver: 'v5.0',
+      tag: 'HD-3D TABLETOP',
+      title: 'True 3D WebGL Arena (Three.js), Dynamic Point-Lights, HD-2D Standees, Rolling 3D Dice & /assets/ Pipeline',
+      items: [
+        'True 3D WebGL Tabletop Engine (3D: ON [V]): Tilted 3D obsidian-and-brass war-table with real PCF soft shadows, Q/E and drag camera orbit, scroll-wheel zoom, TILT presets, dynamic Brass Conduit and Abyssal Rift point-lights, and instant [V] 2D/3D switching.',
+        '3D Sculpted Miniatures + Upright HD-2D Standees: Multi-part 3D Role figurines on beveled Wound-Dial plinths with geodesic Aegis shield domes, 3D curved Synergy Bond/Flank energy tubes, and a one-click STYLE: HD-2D toggle.',
+        'Cinematic Combat Choreography & Rolling 3D Dice: Tile-by-tile path striding with dust rings, directional melee lunges, 3D plasma lances, impact hit-stop, duel camera focus, and physical 6-sided 3D dice tumbling onto the tabletop (with PACE: FAST toggle).',
+        'Custom /assets/ Artwork Pipeline: server.js now serves /assets/* static files and FRACTURE auto-detects painted portraits dropped into assets/portraits/<role>.png.'
+      ]
+    },
     {
       ver: 'v4.2',
       tag: 'SHATTERED TABLETOP',

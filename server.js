@@ -307,6 +307,58 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Serve static artwork, textures, audio & vendor scripts from /assets/*
+  if (req.method === 'GET' && pathname.startsWith('/assets/')) {
+    const assetsRoot = path.join(DIR, 'assets');
+    let relPath = '';
+    try {
+      relPath = decodeURIComponent(pathname.slice('/assets/'.length));
+    } catch (_) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      res.end('Bad asset path');
+      return;
+    }
+    const resolved = path.resolve(assetsRoot, relPath);
+    if (!resolved.startsWith(assetsRoot + path.sep)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('Forbidden');
+      return;
+    }
+    try {
+      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('Asset not found');
+        return;
+      }
+      const ext = path.extname(resolved).toLowerCase();
+      const mimeMap = {
+        '.png': 'image/png',
+        '.webp': 'image/webp',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif',
+        '.svg': 'image/svg+xml',
+        '.js': 'application/javascript; charset=utf-8',
+        '.json': 'application/json; charset=utf-8',
+        '.css': 'text/css; charset=utf-8',
+        '.mp3': 'audio/mpeg',
+        '.ogg': 'audio/ogg',
+        '.wav': 'audio/wav',
+        '.glb': 'model/gltf-binary'
+      };
+      const data = fs.readFileSync(resolved);
+      res.writeHead(200, {
+        'Content-Type': mimeMap[ext] || 'application/octet-stream',
+        'Cache-Control': 'public, max-age=3600'
+      });
+      res.end(data);
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('Could not read asset');
+    }
+    return;
+  }
+
   // Health check
   if (req.method === 'GET' && pathname === '/api/health') {
     return json(res, 200, { ok: true, playersOnline: clients.size, activeRooms: rooms.size });
