@@ -1,11 +1,11 @@
 # FRACTURE Custom Artwork Pipeline (`assets/portraits/`)
 
-Drop painted character portrait images into this folder using the exact lowercase Role filenames below. **FRACTURE v5.0** automatically detects them (both locally via `file://` or `localhost:3000` and live on Render via `/assets/portraits/...`) and upgrades all Forge cards, Inspector busts, Split Duel Forecasts, Crit Cut-Ins, and **3D HD-2D Standee** board pieces—falling back seamlessly to built-in illustrated busts for any file not yet added:
+Drop painted character portrait images (`.jpg`, `.png`, or `.webp` — right-clicking images in chat saves `.jpg`, which works automatically!) into this folder using the exact lowercase filenames below. **FRACTURE v5.0** automatically detects them locally (`file://` and `localhost:3000`) and live on Render (`/assets/portraits/...`), dynamically swapping each fighter's portrait and **3D HD-2D Standee** across **Fresh**, **Bloodied**, and **Critical** Wound-Dial tiers:
 
-- `vanguard.png` *(optional wound variants: `vanguard_bloodied.png`, `vanguard_critical.png`)*
-- `striker.png` *(optional wound variants: `striker_bloodied.png`, `striker_critical.png`)*
-- `arcanist.png` *(optional wound variants: `arcanist_bloodied.png`, `arcanist_critical.png`)*
-- `catalyst.png` *(optional wound variants: `catalyst_bloodied.png`, `catalyst_critical.png`)*
-- `saboteur.png` *(optional wound variants: `saboteur_bloodied.png`, `saboteur_critical.png`)*
-
-Recommended aspect ratio: **1:1 square** (`512×512` or `1024×1024` `.png`).
+| Role | Fresh (>66% HP) | Bloodied (34%–66% HP) | Critical (≤33% HP Awakening) |
+| :--- | :--- | :--- | :--- |
+| **Vanguard** | `vanguard.jpg` *(or `.png`)* | `vanguard_bloodied.jpg` | `vanguard_critical.jpg` |
+| **Striker** | `striker.jpg` *(or `.png`)* | `striker_bloodied.jpg` | `striker_critical.jpg` |
+| **Arcanist** | `arcanist.jpg` *(or `.png`)* | `arcanist_bloodied.jpg` | `arcanist_critical.jpg` |
+| **Catalyst** | `catalyst.jpg` *(or `.png`)* | `catalyst_bloodied.jpg` | `catalyst_critical.jpg` |
+| **Saboteur** | `saboteur.jpg` *(or `.png`)* | `saboteur_bloodied.jpg` | `saboteur_critical.jpg` |
