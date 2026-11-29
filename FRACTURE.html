@@ -5348,16 +5348,26 @@
     snap.units.forEach(su => {
       const u = STATE.units.find(x => x.id === su.id);
       if (!u) return;
+      const distJump = Math.hypot((u.drawX ?? su.c) - su.c, (u.drawY ?? su.r) - su.r);
       u.hp = su.hp;
       u.shield = su.shield;
       u.surgeBonus = su.surgeBonus || 0;
       u.r = su.r;
       u.c = su.c;
+      if ((!u.strideQueue || !u.strideQueue.length) && distJump > 1.05) {
+        u.drawX = su.c;
+        u.drawY = su.r;
+      }
       u.attacksThisTurn = su.attacksThisTurn;
       u.movedThisTurn = su.movedThisTurn;
       u.dmgDealt = su.dmgDealt || 0;
       u.alive = su.alive;
     });
+    const curSel = STATE.units.find(x => x.id === STATE.selectedUnitId && x.alive);
+    if (!curSel) {
+      STATE.selectedUnitId = STATE.units.find(x => x.alive && x.owner === STATE.activePlayer)?.id
+        || STATE.units.find(x => x.alive)?.id || null;
+    }
     if (snap.gameOver && !STATE.gameOver) checkVictory();
   }
 
@@ -6004,13 +6014,24 @@
       } else if (msg.type === 'card') {
         const p = byId(msg.payerId);
         const tgt = msg.targetUnitId ? byId(msg.targetUnitId) : msg.targetTile;
-        const hand = STATE.hands[STATE.activePlayer] || [];
-        let idx = msg.cardIdx;
-        if (msg.cardId && (!hand[idx] || hand[idx].id !== msg.cardId)) {
-          const found = hand.findIndex(c => c.id === msg.cardId);
-          if (found !== -1) idx = found;
+        if (msg.cardId === 'trap_secret' && p) {
+          Sound.card();
+          spawnShockwave(p.r, p.c, '#d4a359', 0.85);
+          addLog(`${p.name} arms a face-down SECRET TRAP.`, `p${p.owner}`);
+        } else {
+          const hand = STATE.hands[STATE.activePlayer] || (STATE.hands[STATE.activePlayer] = []);
+          let idx = msg.cardIdx;
+          if (msg.cardId && (!hand[idx] || hand[idx].id !== msg.cardId)) {
+            const found = hand.findIndex(c => c.id === msg.cardId);
+            if (found !== -1) {
+              idx = found;
+            } else if (STATE.isSpectator) {
+              const cat = CARD_CATALOG.find(c => c.id === msg.cardId);
+              if (cat) idx = hand.push({ ...cat }) - 1;
+            }
+          }
+          if (p) playBloodCard(idx, p, tgt, true);
         }
-        if (p) playBloodCard(idx, p, tgt, true);
       } else if (msg.type === 'endTurn') {
         endTurn(true);
       }

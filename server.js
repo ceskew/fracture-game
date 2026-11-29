@@ -155,8 +155,15 @@ function broadcastRoom(roomCode, event, payload, excludeClientId = null) {
   for (const [id, c] of clients.entries()) {
     if (c.roomCode === roomCode && id !== excludeClientId) {
       const isSpec = Boolean(room && room.spectators && room.spectators.has(id));
-      if (isSpec && event === 'action' && payload && payload.snapshot) {
-        sendSSE(c.res, event, { ...payload, snapshot: sanitizeSnapshotForSpectator(payload.snapshot) });
+      if (isSpec && event === 'action' && payload) {
+        const specPayload = { ...payload };
+        if (specPayload.type === 'card' && String(specPayload.cardId || '').startsWith('trap_')) {
+          specPayload.cardId = 'trap_secret';
+        }
+        if (specPayload.snapshot) {
+          specPayload.snapshot = sanitizeSnapshotForSpectator(specPayload.snapshot);
+        }
+        sendSSE(c.res, event, specPayload);
       } else {
         sendSSE(c.res, event, payload);
       }
@@ -213,9 +220,10 @@ function getOpenRoomsSummary() {
     }
     if (room.status === 'waiting') {
       const joinedCount = Object.values(room.players).filter(Boolean).length;
+      const firstSeated = room.players[1] || Object.values(room.players).find(Boolean);
       list.push({
         code,
-        hostName: room.players[1]?.name || 'Host',
+        hostName: firstSeated?.name || 'Host',
         poolHP: room.poolHP,
         winMode: room.winMode || 'elimination',
         suddenDeath: Boolean(room.suddenDeath),
@@ -475,16 +483,32 @@ const server = http.createServer(async (req, res) => {
       if (entry && entry.res !== res) return;
       clients.delete(clientId);
       removeFromQueue(clientId);
-      if (entry && entry.roomCode && rooms.has(entry.roomCode)) {
-        const room = rooms.get(entry.roomCode);
-        if (room.spectators && room.spectators.delete(clientId)) {
-          broadcastRoom(entry.roomCode, 'spectator_update', { count: room.spectators.size });
-          broadcastAll('rooms_update', { rooms: getOpenRoomsSummary(), liveMatches: getLiveMatchesSummary() });
-        } else if (Object.values(room.players).some(p => p && p.clientId === clientId)) {
-          broadcastRoom(entry.roomCode, 'opponent_left', { name: entry.name }, clientId);
-        }
+      if (entry && entry.roomCode) {
+        const dropRoomCode = entry.roomCode;
+        const dropName = entry.name;
+        const graceMs = Number(process.env.DISCONNECT_GRACE_MS ?? 400);
+        const t = setTimeout(() => {
+          const rebound = clients.get(clientId);
+          if (rebound && rebound.roomCode === dropRoomCode) return;
+          const room = rooms.get(dropRoomCode);
+          if (room) {
+            if (room.spectators && room.spectators.delete(clientId)) {
+              broadcastRoom(dropRoomCode, 'spectator_update', { count: room.spectators.size });
+              broadcastAll('rooms_update', { rooms: getOpenRoomsSummary(), liveMatches: getLiveMatchesSummary() });
+            } else if (Object.values(room.players).some(p => p && p.clientId === clientId)) {
+              broadcastRoom(dropRoomCode, 'opponent_left', {
+                name: dropName,
+                playerNames: getRoomPlayerNames(room),
+                readySeats: Object.keys(room.squads).map(Number)
+              }, clientId);
+            }
+          }
+          broadcastPresence();
+        }, graceMs);
+        if (t && typeof t.unref === 'function') t.unref();
+      } else {
+        broadcastPresence();
       }
-      broadcastPresence();
     });
     return;
   }
@@ -727,7 +751,13 @@ const server = http.createServer(async (req, res) => {
             delete room.squads[leftSeat];
             room.status = 'waiting';
           }
-          broadcastRoom(code, 'opponent_left', { name: leftName, seat: leftSeat, status: room.status }, cid);
+          broadcastRoom(code, 'opponent_left', {
+            name: leftName,
+            seat: leftSeat,
+            status: room.status,
+            playerNames: getRoomPlayerNames(room),
+            readySeats: Object.keys(room.squads).map(Number)
+          }, cid);
           const remaining = Object.values(room.players).filter(Boolean).length;
           if (remaining === 0) rooms.delete(code);
         }
@@ -778,7 +808,7 @@ const server = http.createServer(async (req, res) => {
             p2Name: playerNames[2] || 'Player 2',
             readySeats: Object.keys(room.squads).map(Number),
             squads: (room.status === 'battle' || room.status === 'finished') ? room.squads : null,
-            seed: room.seed || null,
+            seed: room.seed ?? null,
             snapshot: room.state || null,
             seq: room.seq || 0,
             chat: room.chat || []
@@ -869,7 +899,7 @@ const server = http.createServer(async (req, res) => {
           p1Name: playerNames[1] || 'Player 1',
           p2Name: playerNames[2] || 'Player 2',
           squads: (room.status === 'battle' || room.status === 'finished') ? room.squads : null,
-          seed: room.seed || null,
+          seed: room.seed ?? null,
           snapshot: room.state ? sanitizeSnapshotForSpectator(room.state) : null,
           seq: room.seq || 0,
           spectators: room.spectators.size,
@@ -880,14 +910,31 @@ const server = http.createServer(async (req, res) => {
       if (actionType === 'squad') {
         const maxP = room.maxPlayers || 2;
         const pNum = Number(body.playerNum);
-        if (pNum < 1 || pNum > maxP || !Array.isArray(body.squad)) {
-          return json(res, 400, { error: 'Invalid squad submission' });
+        if (room.status !== 'drafting' && room.status !== 'waiting') {
+          return json(res, 409, { error: 'Squads are already locked for this match' });
+        }
+        if (pNum < 1 || pNum > maxP || !Array.isArray(body.squad) || body.squad.length < 1 || body.squad.length > 6) {
+          return json(res, 400, { error: 'Invalid squad submission (must contain 1 to 6 fighters)' });
+        }
+        if (!room.players[pNum] || (body.clientId && room.players[pNum].clientId !== body.clientId)) {
+          return json(res, 403, { error: 'Seat ownership mismatch for squad submission' });
+        }
+        const validRoles = new Set(['vanguard', 'striker', 'arcanist', 'catalyst', 'saboteur']);
+        for (const u of body.squad) {
+          const hp = Number(u && u.maxHP);
+          if (!u || !validRoles.has(u.role) || !Number.isFinite(hp) || Math.round(hp) !== hp || hp < 10) {
+            return json(res, 400, { error: 'Each fighter must use a valid role and at least 10 integer HP' });
+          }
         }
         const total = body.squad.reduce((s, u) => s + Number(u.maxHP || 0), 0);
         if (total !== room.poolHP) {
           return json(res, 400, { error: `Squad HP (${total}) must equal agreed pool (${room.poolHP})` });
         }
-        room.squads[pNum] = body.squad;
+        room.squads[pNum] = body.squad.map((u, idx) => ({
+          name: String(u.name || `UNIT-0${idx + 1}`).trim().slice(0, 14) || `UNIT-0${idx + 1}`,
+          role: u.role,
+          maxHP: Number(u.maxHP)
+        }));
         const readySeats = Object.keys(room.squads).map(Number);
         const readyCount = readySeats.length;
         const allReady = readyCount >= maxP;
@@ -895,7 +942,7 @@ const server = http.createServer(async (req, res) => {
 
         if (allReady) {
           room.status = 'battle';
-          const seed = Math.floor(Math.random() * 1e9);
+          const seed = 1 + Math.floor(Math.random() * 999999999);
           room.seed = seed;
           room.seq = 0;
           room.activePlayer = (seed % maxP) + 1;
@@ -977,6 +1024,17 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (actionType === 'rematch') {
+        const maxP = room.maxPlayers || 2;
+        let callerSeat = null;
+        for (let i = 1; i <= maxP; i++) {
+          if (room.players[i] && room.players[i].clientId === body.clientId) {
+            callerSeat = i;
+            break;
+          }
+        }
+        if (!callerSeat) {
+          return json(res, 403, { error: 'Only seated commanders can start a rematch' });
+        }
         room.squads = {};
         room.status = 'drafting';
         room.seq = 0;
