@@ -1120,11 +1120,81 @@
     background: var(--panel);
     border: 1px solid var(--brass);
     border-radius: 12px;
-    padding: 26px;
-    max-width: 460px;
+    padding: 20px;
+    max-width: 520px;
+    max-height: calc(100dvh - 30px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     width: 100%;
     text-align: center;
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  }
+  .recap-box {
+    margin-top: 10px;
+    background: #0c1018;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 10px;
+    text-align: left;
+  }
+  .recap-tabs {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .recap-tabs button {
+    flex: 1;
+    padding: 5px 8px;
+    font-size: 10.5px;
+    font-family: var(--font-mono);
+    border-radius: 6px;
+  }
+  .recap-turn-chips {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 5px;
+    margin-bottom: 6px;
+    scrollbar-width: none;
+  }
+  .recap-turn-chips::-webkit-scrollbar { display: none; }
+  .recap-turn-chips button {
+    padding: 2px 7px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .recap-list {
+    max-height: 175px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 2px;
+  }
+  .recap-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 5px 7px;
+    border-radius: 6px;
+    background: #121722;
+    border-left: 2px solid var(--border-hi);
+    font-size: 11px;
+    line-height: 1.35;
+    color: #dbe3f0;
+  }
+  .recap-badge {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255,255,255,0.06);
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .modal h2 {
     font-size: 22px;
@@ -1587,6 +1657,7 @@
 
     <div class="topbar-actions">
       <span class="turn-pill" id="netStatusPill" style="font-size:11px; padding:4px 10px;">LOCAL MODE</span>
+      <button id="reopenRecapBtn" style="display:none; border-color:rgba(212,163,89,0.65); color:var(--brass);" title="Re-open Match Battle Recap &amp; Highlights">📊 RECAP</button>
       <button id="newMatchBtn" style="display:none;">NEW MATCH</button>
       <div class="top-menu-wrap" id="topMenuWrap">
         <button type="button" id="topMenuBtn" title="Menu & Settings">☰ MENU</button>
@@ -3056,6 +3127,9 @@
     critFlash: 0,
     critFlashColor: '#facc15',
     tutorialStep: null,
+    battleEvents: [],
+    turnSnapshots: [],
+    lastVictoryModal: null,
     gameOver: false,
     aiBusy: false
   };
@@ -3076,6 +3150,10 @@
     document.getElementById('topMenuPopover')?.classList.remove('open');
     document.getElementById('battleHud').style.display = name === 'battle' ? 'flex' : 'none';
     document.getElementById('newMatchBtn').style.display = name === 'lobby' ? 'none' : 'inline-block';
+    if (name !== 'battle') {
+      const rBtn = document.getElementById('reopenRecapBtn');
+      if (rBtn) rBtn.style.display = 'none';
+    }
     if (name === 'battle') {
       resizeCanvas();
       requestAnimationFrame(() => resizeCanvas());
@@ -3645,6 +3723,11 @@
 
   document.getElementById('hapticsBtn')?.addEventListener('click', () => Haptics.toggle());
   document.getElementById('soundBtn').addEventListener('click', () => Sound.toggle());
+  document.getElementById('reopenRecapBtn')?.addEventListener('click', () => {
+    Sound.click();
+    Haptics.tap();
+    openSavedVictoryModal();
+  });
   document.getElementById('newMatchBtn').addEventListener('click', () => {
     Sound.click();
     leaveToLobby(true);
@@ -4251,6 +4334,8 @@
     document.getElementById('endTurnBtn').classList.remove('tutorial-pulse');
     resetTurnTimer();
 
+    resetBattleRecap();
+    recordTurnSnapshot('Start', 0);
     const firstName = getPlayerName(STATE.firstPlayer);
     document.getElementById('logList').innerHTML = '';
     addLog(`Arena: ${mapDef.name} (${nPlayers} Commanders) — Agreed Pool: ${STATE.poolHP} HP each.`, 'sys');
@@ -4358,6 +4443,8 @@
       2: []
     };
 
+    resetBattleRecap();
+    recordTurnSnapshot('Start', 0);
     document.getElementById('logList').innerHTML = '';
     addLog('1-TURN INTERACTIVE TUTORIAL: Follow the top gold banner to feel the core loop!', 'sys');
     showScreen('battle');
@@ -5704,6 +5791,7 @@
       }
     }
 
+    recordTurnSnapshot(`T${STATE.turn}`, STATE.turn);
     const nPlayers = STATE.playerCount || 2;
     let next = STATE.activePlayer;
     let wrapped = false;
@@ -5988,6 +6076,9 @@
     if (newMedals.length > 0) Sound.medal();
     else if (!STATE.isSpectator && winner === localSeat) Sound.victory();
 
+    recordTurnSnapshot('End', STATE.turn);
+    const recapBtnEl = document.getElementById('reopenRecapBtn');
+    if (recapBtnEl && screens.battle.classList.contains('active')) recapBtnEl.style.display = 'inline-block';
     renderLeaderboard();
     renderBattleUI();
 
@@ -6008,8 +6099,10 @@
     const cpRowHtml = STATE.winMode === 'conduit'
       ? `<tr><td>Control Pts</td>${owners.map(o => `<td style="color:var(--brass); font-weight:700;">${STATE.controlPoints?.[o] || 0}/${STATE.cpGoal}</td>`).join('')}</tr>`
       : '';
+    const recapBlockHtml = buildBattleRecapHtml(winner);
+    const plainRecapText = dailyShareText || buildPlainTextRecap(winner, winReason);
     const statsHtml = `
-      <div style="margin:12px 0 4px; text-align:left; background:#0f131b; border:1px solid var(--border); border-radius:8px; padding:10px; overflow-x:auto;">
+      <div style="margin:10px 0 4px; text-align:left; background:#0f131b; border:1px solid var(--border); border-radius:8px; padding:9px 10px; overflow-x:auto;">
         <table class="lb-table" style="font-size:11px;">
           <thead><tr><th>Stat</th>${owners.map(o => `<th style="color:${getPlayerVar(o)};">${shortCommanderLabel(o, 12)}</th>`).join('')}</tr></thead>
           <tbody>
@@ -6023,23 +6116,31 @@
         ${mvpLine}
         ${medalHtml}
       </div>
+      ${recapBlockHtml}
     `;
+
+    const copyBtnDef = {
+      label: dailyShareText ? '📋 Copy Daily' : '📋 Copy Recap',
+      primary: Boolean(dailyShareText),
+      onClick: (ev) => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(plainRecapText).catch(() => {});
+        }
+        Sound.click();
+        Haptics.tap();
+        if (ev && ev.target) ev.target.textContent = '✓ Copied!';
+      }
+    };
 
     const modalBtns = STATE.isSpectator
       ? [
+          copyBtnDef,
+          { label: '👁 Board', primary: false, onClick: () => hideModal() },
           { label: 'Stay for Rematch', primary: true, onClick: () => hideModal() },
-          { label: 'Back to Lobby', primary: false, onClick: () => { hideModal(); leaveToLobby(true); } }
+          { label: 'Lobby', primary: false, onClick: () => { hideModal(); leaveToLobby(true); } }
         ]
       : [
-          ...(dailyShareText ? [{
-            label: '📋 Copy Daily Result', primary: true,
-            onClick: (ev) => {
-              if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(dailyShareText).catch(() => {});
-              }
-              if (ev && ev.target) ev.target.textContent = '✓ Copied!';
-            }
-          }] : []),
+          copyBtnDef,
           {
             label: 'Rematch (Forge)', primary: !dailyShareText,
             onClick: () => {
@@ -6051,18 +6152,20 @@
               }
             }
           },
-          { label: 'Back to Lobby', primary: false, onClick: () => { hideModal(); leaveToLobby(true); } }
+          { label: '👁 Board', primary: false, onClick: () => hideModal() },
+          { label: 'Lobby', primary: false, onClick: () => { hideModal(); leaveToLobby(true); } }
         ];
 
     const reasonLead = winReason === 'conduit'
       ? `Captured ${STATE.controlPoints?.[winner] || STATE.cpGoal}/${STATE.cpGoal} Conduit Control Points in ${STATE.turn} turns`
       : `Last commander standing in ${STATE.turn} turns`;
-    showModal(
-      `${wName.toUpperCase()} WINS!`,
-      `${reasonLead} on a ${STATE.poolHP} HP Pool (${wStyle}).${deltaText}${dailyNote}`,
-      modalBtns,
-      statsHtml
-    );
+    STATE.lastVictoryModal = {
+      title: `${wName.toUpperCase()} WINS!`,
+      subtitle: `${reasonLead} on a ${STATE.poolHP} HP Pool (${wStyle}).${deltaText}${dailyNote}`,
+      buttons: modalBtns,
+      html: statsHtml
+    };
+    openSavedVictoryModal();
   }
 
   /* ============================================================================
@@ -10014,7 +10117,262 @@
     syncDuelForecastFromState();
   }
 
+  /* BATTLE RECAP & HIGHLIGHT TELEMETRY */
+  function resetBattleRecap() {
+    STATE.battleEvents = [];
+    STATE.turnSnapshots = [];
+    STATE.lastVictoryModal = null;
+    if (typeof document !== 'undefined') {
+      const rBtn = document.getElementById('reopenRecapBtn');
+      if (rBtn) rBtn.style.display = 'none';
+    }
+  }
+
+  function recordTurnSnapshot(label, turnNum) {
+    if (!Array.isArray(STATE.turnSnapshots)) STATE.turnSnapshots = [];
+    const nPlayers = STATE.playerCount || 2;
+    const hp = {};
+    const units = {};
+    for (let o = 1; o <= nPlayers; o++) {
+      const living = (STATE.units || []).filter(u => u.alive && u.owner === o);
+      hp[o] = living.reduce((s, u) => s + Math.max(0, u.hp), 0);
+      units[o] = living.length;
+    }
+    const existingIdx = STATE.turnSnapshots.findIndex(s => s.label === label);
+    const entry = { label, turn: turnNum, hp, units };
+    if (existingIdx >= 0) STATE.turnSnapshots[existingIdx] = entry;
+    else STATE.turnSnapshots.push(entry);
+  }
+
+  function escapeRecapHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function recordBattleLogEvent(text, cls = 'sys') {
+    if (!text) return;
+    const raw = String(text).trim();
+    if (/^(Arena:|Win Mode:|Turn order:|Turn 1 Free Deploy:|1-TURN INTERACTIVE TUTORIAL:|— Turn \d+)/.test(raw)) return;
+    if (/\bdeploys \d+ fighter\(s\)/.test(raw)) return;
+    if (!Array.isArray(STATE.battleEvents)) STATE.battleEvents = [];
+    if (STATE.battleEvents.length >= 240) return;
+
+    const ownerMatch = /^p([1-4])$/.exec(cls || '');
+    const owner = ownerMatch ? Number(ownerMatch[1]) : 0;
+    const turn = Math.max(1, Number(STATE.turn) || 1);
+
+    let tag = 'ACT', icon = '•', color = '#94a3b8', isHighlight = false;
+    if (/\[2d6=12\b/i.test(raw)) {
+      tag = 'CRIT'; icon = '⚡'; color = '#facc15'; isHighlight = true;
+    } else if (/is eliminated!|falls to /i.test(raw)) {
+      tag = 'KO'; icon = '☠'; color = '#ef4444'; isHighlight = true;
+    } else if (/SECRET TRAP|Deflect Trap|Ambush Trap|Counter-Ward/i.test(raw) && !/arm a face-down/i.test(raw)) {
+      tag = 'TRAP'; icon = '🪤'; color = '#facc15'; isHighlight = true;
+    } else if (/PROXIMITY MINE detonates/i.test(raw)) {
+      tag = 'MINE'; icon = '💥'; color = '#f97316'; isHighlight = true;
+    } else if (/pays \d+ HP|casts Siphon Bolt|casts Sever & Push/i.test(raw)) {
+      tag = 'BLOOD'; icon = '🩸'; color = '#f43f5e'; isHighlight = true;
+    } else if (/scores \+\d+ Conduit CP/i.test(raw)) {
+      tag = 'CONDUIT'; icon = '◈'; color = '#d4a359'; isHighlight = true;
+    } else if (/SUDDEN DEATH/i.test(raw)) {
+      tag = 'RIFT'; icon = '⚠'; color = '#a855f7'; isHighlight = true;
+    } else if (/\b(FORTIFIES|EXECUTES|OVERCHARGES|TRANSFUSES|rigs a Proximity Mine)\b/.test(raw)) {
+      tag = 'SPECIAL'; icon = '✦'; color = '#38bdf8'; isHighlight = true;
+    } else if (/\[2d6=(10|11)\b/i.test(raw)) {
+      const dmgMatch = /=\s*(\d+)\s*HP/.exec(raw);
+      const dmg = dmgMatch ? Number(dmgMatch[1]) : 0;
+      tag = 'HEAVY'; icon = '🔥'; color = '#fb923c'; isHighlight = dmg >= 14;
+    } else if (/^\[2d6=/.test(raw)) {
+      tag = 'ATK'; icon = '⚔'; color = '#cbd5e1'; isHighlight = false;
+    } else if (/moves to |repositions to /i.test(raw)) {
+      tag = 'MOVE'; icon = '👣'; color = '#64748b'; isHighlight = false;
+    }
+
+    STATE.battleEvents.push({ turn, owner, tag, icon, color, text: raw, isHighlight });
+  }
+
+  function computeTurningPoint() {
+    const snaps = STATE.turnSnapshots || [];
+    const nPlayers = STATE.playerCount || 2;
+    let best = null;
+    for (let i = 1; i < snaps.length; i++) {
+      const prev = snaps[i - 1];
+      const cur = snaps[i];
+      const tNum = Math.max(1, cur.turn || i);
+      for (let o = 1; o <= nPlayers; o++) {
+        const prevOthers = Object.keys(prev.hp).filter(k => Number(k) !== o).reduce((s, k) => s + (prev.hp[k] || 0), 0) / Math.max(1, nPlayers - 1);
+        const curOthers = Object.keys(cur.hp).filter(k => Number(k) !== o).reduce((s, k) => s + (cur.hp[k] || 0), 0) / Math.max(1, nPlayers - 1);
+        const netBefore = (prev.hp[o] || 0) - prevOthers;
+        const netAfter = (cur.hp[o] || 0) - curOthers;
+        const swing = Math.round(netAfter - netBefore);
+        if (swing > 0 && (!best || swing > best.swing)) {
+          best = { turn: tNum, owner: o, swing };
+        }
+      }
+    }
+    if (!best) return null;
+    const keyEv = (STATE.battleEvents || []).find(e => e.turn === best.turn && e.isHighlight && (e.owner === best.owner || e.owner === 0));
+    return {
+      ...best,
+      commander: getPlayerName(best.owner),
+      detail: keyEv ? `${keyEv.icon} ${keyEv.tag}` : `Net +${best.swing} HP swing`
+    };
+  }
+
+  function renderHpMomentumSvg() {
+    const snaps = STATE.turnSnapshots || [];
+    if (snaps.length < 2) return '';
+    const nPlayers = STATE.playerCount || 2;
+    const maxPool = Math.max(20, STATE.poolHP || 100);
+    const W = 320, H = 64, padX = 14, padY = 8;
+    const plotW = W - padX * 2;
+    const plotH = H - padY * 2;
+    const xAt = idx => (padX + (idx / Math.max(1, snaps.length - 1)) * plotW).toFixed(1);
+    const yAt = hpVal => (padY + (1 - Math.min(1, Math.max(0, hpVal) / maxPool)) * plotH).toFixed(1);
+
+    let lines = '';
+    for (let o = 1; o <= nPlayers; o++) {
+      const col = getPlayerColor(o);
+      const pts = snaps.map((s, idx) => `${xAt(idx)},${yAt(s.hp[o] || 0)}`).join(' ');
+      const lastIdx = snaps.length - 1;
+      const endY = yAt(snaps[lastIdx].hp[o] || 0);
+      lines += `<polyline fill="none" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />`;
+      lines += `<circle cx="${xAt(0)}" cy="${yAt(snaps[0].hp[o] || 0)}" r="2.3" fill="${col}" />`;
+      lines += `<circle cx="${xAt(lastIdx)}" cy="${endY}" r="3" fill="${col}" />`;
+    }
+    const midY = (padY + plotH * 0.5).toFixed(1);
+    const startLbl = escapeRecapHtml(snaps[0].label);
+    const endLbl = escapeRecapHtml(snaps[snaps.length - 1].label === 'End' ? `T${STATE.turn}` : snaps[snaps.length - 1].label);
+    return `
+      <div style="margin-bottom:8px; background:#090c12; border:1px solid #1e2636; border-radius:6px; padding:5px 7px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; font-family:var(--font-mono); font-size:9.5px; color:var(--muted); margin-bottom:2px;">
+          <span>SQUAD HP MOMENTUM (${startLbl} → ${endLbl})</span>
+          <span>${Array.from({ length: nPlayers }, (_, i) => `<strong style="color:${getPlayerColor(i + 1)}; margin-left:6px;">● ${escapeRecapHtml(shortCommanderLabel(i + 1, 8))} (${snaps[snaps.length - 1].hp[i + 1] || 0})</strong>`).join('')}</span>
+        </div>
+        <svg viewBox="0 0 ${W} ${H}" width="100%" height="58" style="display:block;">
+          <line x1="${padX}" y1="${midY}" x2="${W - padX}" y2="${midY}" stroke="#1c2433" stroke-width="1" stroke-dasharray="3 3" />
+          <line x1="${padX}" y1="${padY + plotH}" x2="${W - padX}" y2="${padY + plotH}" stroke="#1c2433" stroke-width="1" />
+          ${lines}
+        </svg>
+      </div>`;
+  }
+
+  function renderRecapRowsHtml(events) {
+    if (!events.length) {
+      return `<div style="font-size:11px; color:var(--muted); padding:6px;">No events recorded for this filter.</div>`;
+    }
+    return events.map(ev => {
+      const ownerBorder = ev.owner > 0 ? getPlayerColor(ev.owner) : ev.color;
+      return `<div class="recap-row" style="border-left-color:${ownerBorder};">
+        <span class="recap-badge" style="color:${ev.color};">T${ev.turn} · ${ev.icon} ${ev.tag}</span>
+        <span style="flex:1; min-width:0;">${escapeRecapHtml(ev.text)}</span>
+      </div>`;
+    }).join('');
+  }
+
+  function buildBattleRecapHtml(winner) {
+    const allEvents = STATE.battleEvents || [];
+    const highlights = allEvents.filter(e => e.isHighlight);
+    const shownHighlights = highlights.length > 0 ? highlights : allEvents.filter(e => e.tag === 'ATK' || e.tag === 'HEAVY').slice(-5);
+    const turns = [...new Set(allEvents.map(e => e.turn))].sort((a, b) => a - b);
+    const tp = computeTurningPoint();
+    const tpHtml = tp
+      ? `<div style="margin-bottom:7px; padding:5px 8px; border-radius:6px; background:rgba(250,204,21,0.09); border:1px solid rgba(250,204,21,0.38); font-family:var(--font-mono); font-size:10.5px; color:#fde68a;">⚡ <strong>TURNING POINT (TURN ${tp.turn}):</strong> ${escapeRecapHtml(tp.commander)} swung <strong>+${tp.swing} net HP</strong> (${escapeRecapHtml(tp.detail)})</div>`
+      : '';
+    const sparkHtml = renderHpMomentumSvg();
+    const turnChipsHtml = turns.length > 1
+      ? `<div class="recap-turn-chips" id="recapTurnChips" style="display:none;">
+           <button type="button" data-rturn="all" class="active-tab">ALL (${allEvents.length})</button>
+           ${turns.map(t => `<button type="button" data-rturn="${t}">T${t} (${allEvents.filter(e => e.turn === t).length})</button>`).join('')}
+         </div>`
+      : '';
+    return `
+      <div class="recap-box" id="battleRecapBox">
+        ${tpHtml}
+        ${sparkHtml}
+        <div class="recap-tabs">
+          <button type="button" id="recapTabHighlights" class="active-tab">★ HIGHLIGHTS (${shownHighlights.length})</button>
+          <button type="button" id="recapTabTurns">📜 TURN-BY-TURN (${turns.length || 1}T)</button>
+        </div>
+        ${turnChipsHtml}
+        <div class="recap-list" id="recapListContainer">${renderRecapRowsHtml(shownHighlights)}</div>
+      </div>`;
+  }
+
+  function buildPlainTextRecap(winner, winReason) {
+    const wName = getPlayerName(winner);
+    const tp = computeTurningPoint();
+    const hi = (STATE.battleEvents || []).filter(e => e.isHighlight).slice(0, 8);
+    const lines = [
+      `🏆 FRACTURE BATTLE RECAP — ${wName} wins in ${STATE.turn} turns (${winReason === 'conduit' ? 'Conduit Control' : 'Elimination'} · ${STATE.poolHP} HP Pool)`
+    ];
+    if (tp) lines.push(`⚡ Turning Point: Turn ${tp.turn} — ${tp.commander} (+${tp.swing} net HP swing · ${tp.detail})`);
+    if (hi.length) {
+      lines.push('★ Key Moments:');
+      hi.forEach(e => lines.push(`  • [T${e.turn} ${e.tag}] ${e.text}`));
+    }
+    return lines.join('\n');
+  }
+
+  function wireBattleRecapControls() {
+    if (typeof document === 'undefined') return;
+    const tabHi = document.getElementById('recapTabHighlights');
+    const tabTu = document.getElementById('recapTabTurns');
+    const listEl = document.getElementById('recapListContainer');
+    const chipsWrap = document.getElementById('recapTurnChips');
+    if (!tabHi || !tabTu || !listEl) return;
+    const allEvents = STATE.battleEvents || [];
+    const highlights = allEvents.filter(e => e.isHighlight);
+    const shownHighlights = highlights.length > 0 ? highlights : allEvents.filter(e => e.tag === 'ATK' || e.tag === 'HEAVY').slice(-5);
+    let activeTurnFilter = 'all';
+
+    const renderTurnMode = () => {
+      const filtered = activeTurnFilter === 'all'
+        ? allEvents
+        : allEvents.filter(e => String(e.turn) === String(activeTurnFilter));
+      listEl.innerHTML = renderRecapRowsHtml(filtered);
+    };
+
+    tabHi.addEventListener('click', () => {
+      Sound.click();
+      Haptics.tap();
+      tabHi.classList.add('active-tab');
+      tabTu.classList.remove('active-tab');
+      if (chipsWrap) chipsWrap.style.display = 'none';
+      listEl.innerHTML = renderRecapRowsHtml(shownHighlights);
+    });
+
+    tabTu.addEventListener('click', () => {
+      Sound.click();
+      Haptics.tap();
+      tabTu.classList.add('active-tab');
+      tabHi.classList.remove('active-tab');
+      if (chipsWrap) chipsWrap.style.display = 'flex';
+      renderTurnMode();
+    });
+
+    if (chipsWrap) {
+      chipsWrap.querySelectorAll('button[data-rturn]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          Sound.click();
+          Haptics.tap();
+          activeTurnFilter = btn.getAttribute('data-rturn') || 'all';
+          chipsWrap.querySelectorAll('button').forEach(b => b.classList.toggle('active-tab', b === btn));
+          renderTurnMode();
+        });
+      });
+    }
+  }
+
+  function openSavedVictoryModal() {
+    const m = STATE.lastVictoryModal;
+    if (!m) return;
+    showModal(m.title, m.subtitle, m.buttons, m.html);
+    wireBattleRecapControls();
+  }
+  /* END BATTLE RECAP & HIGHLIGHT TELEMETRY */
+
   function addLog(text, cls = 'sys') {
+    recordBattleLogEvent(text, cls);
     const list = document.getElementById('logList');
     const div = document.createElement('div');
     div.className = `log-entry ${cls}`;
@@ -10337,7 +10695,8 @@
         'Adaptive Cell Phone & Desktop Engine: Mobile GPU profiling (1.65x DPR cap, 1024 shadows, 30fps idle battery-saver, background tab pause), exact horizontal + vertical aspect-ratio 3D camera fit, 2-finger pinch-to-zoom, 4-tab single-screen phone command dock (Unit, Cards, Squads, Log), and Desktop Wide Arena [F] + clutter-free ☰ MENU header.',
         'Guided Blood Hand Redesign: Every Blood Card now shows a clear 0-AP Type Badge, live Who-Pays HP preview (e.g., AEGIS 30→25 HP), plain-English availability, auto-payer selection, a 1-Tap Guided Cast & Enemy Target Bar right above your hand, celebratory on-board toasts, and a ? HOW IT WORKS quick guide.',
         'Fullscreen iPhone Home Screen App & QR Launcher (📱 PHONE QR): Custom obsidian-and-brass FRACTURE iOS icon, Web App Manifest + Service Worker, seamless Dynamic Island / safe-area topbar bleed, and in-game QR codes for Home Wi-Fi or Live Cloud URL with automatic ?room=CODE match deep-links.',
-        'Mobile Vibration & iPhone Taptic Haptics (HAPTICS: ON/OFF): Subtle physical tactile feedback for 2d6 dice rolls, Heavy hits, 12 CRITICAL FRACTURE! impacts, eliminations, and 0-AP Blood Card casts via both Web Vibration and iOS Safari Taptic switch pulses.'
+        'Mobile Vibration & iPhone Taptic Haptics (HAPTICS: ON/OFF): Subtle physical tactile feedback for 2d6 dice rolls, Heavy hits, 12 CRITICAL FRACTURE! impacts, eliminations, and 0-AP Blood Card casts via both Web Vibration and iOS Safari Taptic switch pulses.',
+        'Victory Battle Recap & Turning-Point Scrubber (📊 RECAP): Post-match Victory screen now plots a live Squad HP Momentum SVG curve, auto-detects the match Turning Point, highlights key 12 CRITs, Blood Card plays, Traps/Mines, and KOs, and lets you filter Turn-by-Turn, Copy Recap, or toggle 👁 Board / 📊 RECAP.'
       ]
     },
     {
