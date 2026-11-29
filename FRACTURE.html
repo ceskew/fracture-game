@@ -2,17 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>FRACTURE v5.0 — 3D Tactical HP-Pool Wargame</title>
-<meta name="description" content="Free browser 3D WebGL tactical wargame where your shared HP pool is your entire army budget. Features a lit 3D tabletop arena, dynamic Conduit & Rift point-lights, sculpted miniatures & HD-2D standees, rolling 3D dice, Split Duel Forecasts, and Online PvP." />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>FRACTURE v5.1 — 3D Tactical HP-Pool Wargame</title>
+<meta name="description" content="Free browser 3D WebGL tactical wargame optimized for cell phones, laptops, and desktops. Features a lit 3D tabletop arena, dynamic Conduit & Rift point-lights, sculpted miniatures & HD-2D standees, rolling 3D dice, Split Duel Forecasts, and Online PvP." />
 <meta name="theme-color" content="#0c0e13" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="FRACTURE" />
 <meta property="og:url" content="https://fracture-online.onrender.com" />
-<meta property="og:title" content="FRACTURE v5.0 — 3D Tactical HP-Pool Wargame" />
+<meta property="og:title" content="FRACTURE v5.1 — 3D Tactical HP-Pool Wargame" />
 <meta property="og:description" content="Both commanders share the exact same Hit Point pool and secretly split it across 1–6 fighters from 5 tactical roles on a lit 3D WebGL tabletop arena with rolling 3D dice, Split Duel Forecasts, and Online PvP." />
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FRACTURE v5.0 — 3D Tactical HP-Pool Wargame" />
+<meta name="twitter:title" content="FRACTURE v5.1 — 3D Tactical HP-Pool Wargame" />
 <meta name="twitter:description" content="Free browser 3D WebGL tactical wargame with dynamic lighting, sculpted miniatures, HD-2D standees, rolling 3D dice, and Online PvP." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c0e13'/%3E%3Crect x='9' y='9' width='14' height='14' transform='rotate(45 16 16)' fill='none' stroke='%23d4a359' stroke-width='2.5'/%3E%3Crect x='13' y='13' width='6' height='6' transform='rotate(45 16 16)' fill='%23d4a359'/%3E%3C/svg%3E" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
@@ -109,57 +109,144 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
-    width: 100vw;
+    height: 100dvh;
+    width: 100%;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   /* HEADER */
   .topbar {
-    height: 52px;
+    min-height: 48px;
     background: var(--panel);
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 16px;
-    gap: 12px;
+    padding: 5px 12px;
+    gap: 8px;
     flex-shrink: 0;
+    position: relative;
+    z-index: 30;
   }
   .brand {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
+    min-width: 0;
+    flex-shrink: 0;
   }
   .brand-mark {
-    width: 26px;
-    height: 26px;
+    width: 22px;
+    height: 22px;
     border: 2px solid var(--brass);
     transform: rotate(45deg);
     display: grid;
     place-items: center;
+    flex-shrink: 0;
   }
   .brand-mark span {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
     background: var(--brass);
   }
   .brand-title {
     font-weight: 800;
-    letter-spacing: 0.16em;
-    font-size: 16px;
+    letter-spacing: 0.14em;
+    font-size: 15px;
     color: var(--ink);
   }
   .brand-sub {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--muted);
     border-left: 1px solid var(--border);
-    padding-left: 10px;
+    padding-left: 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 220px;
   }
 
   .hud-center {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 7px;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .hud-center button, .topbar-actions button {
+    padding: 5px 9px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .top-menu-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  #topMenuBtn {
+    display: none;
+    border-color: var(--border-hi);
+  }
+  .top-menu-items {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .app.in-battle #topMenuBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .app.in-battle .top-menu-items {
+    display: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 214px;
+    background: rgba(16, 20, 30, 0.98);
+    border: 1px solid var(--brass);
+    border-radius: 10px;
+    padding: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72);
+    z-index: 60;
+    backdrop-filter: blur(10px);
+  }
+  .app.in-battle .top-menu-items.open {
+    display: flex;
+  }
+  .app.in-battle .top-menu-items button {
+    width: 100%;
+    text-align: left;
+    padding: 7px 10px;
+  }
+  @media (max-width: 1240px) {
+    #topMenuBtn { display: inline-flex; align-items: center; gap: 4px; }
+    .top-menu-items {
+      display: none;
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      min-width: 214px;
+      background: rgba(16, 20, 30, 0.98);
+      border: 1px solid var(--brass);
+      border-radius: 10px;
+      padding: 8px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72);
+      z-index: 60;
+    }
+    .top-menu-items.open { display: flex; }
+    .top-menu-items button { width: 100%; text-align: left; padding: 7px 10px; }
   }
   .turn-pill {
     font-family: var(--font-mono);
@@ -377,12 +464,13 @@
   }
 
   .forge-grid {
-    flex: 0 1 auto;
-    min-height: 0;
+    flex: 1 1 0;
+    min-height: 160px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+    gap: 10px;
     align-content: start;
     padding-right: 4px;
   }
@@ -469,11 +557,20 @@
   /* BATTLE SCREEN */
   #battleScreen {
     display: none;
-    grid-template-columns: 270px 1fr 300px;
-    gap: 10px;
-    padding: 10px;
+    grid-template-columns: clamp(222px, 18.5vw, 268px) minmax(0, 1fr) clamp(228px, 19.5vw, 290px);
+    gap: 8px;
+    padding: 8px;
   }
   #battleScreen.active { display: grid; }
+  .app.wide-board #battleScreen.active {
+    grid-template-columns: clamp(218px, 18vw, 254px) minmax(0, 1fr);
+  }
+  .app.wide-board #rightSideCol {
+    display: none;
+  }
+  .mobile-drawer-tabs {
+    display: none;
+  }
 
   .side-col {
     background: var(--panel);
@@ -594,6 +691,8 @@
   canvas#boardCanvas {
     display: block;
     cursor: pointer;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
   }
   canvas#board3dCanvas {
     position: absolute;
@@ -603,6 +702,8 @@
     display: none;
     cursor: pointer;
     outline: none;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
   }
   .board-wrap.mode-3d canvas#boardCanvas { display: none; }
   .board-wrap.mode-3d canvas#board3dCanvas { display: block; }
@@ -830,22 +931,90 @@
     align-items: center;
     gap: 6px;
   }
-  .cmd-card-name { font-weight: 700; font-size: 12.5px; }
+  .cmd-card-name { font-weight: 800; font-size: 12.5px; color: var(--ink); }
   .blood-cost {
     font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 700;
+    font-size: 10.5px;
+    font-weight: 800;
     color: #fda4af;
     background: rgba(244, 63, 94, 0.2);
-    border: 1px solid rgba(244, 63, 94, 0.4);
+    border: 1px solid rgba(244, 63, 94, 0.45);
     padding: 2px 6px;
     border-radius: 4px;
     white-space: nowrap;
   }
+  .cmd-card-kind {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    margin: 3px 0 4px;
+    width: fit-content;
+  }
   .cmd-card-desc {
-    font-size: 11.5px;
-    color: var(--muted);
-    line-height: 1.35;
+    font-size: 11px;
+    color: #cbd5e1;
+    line-height: 1.32;
+  }
+  .cmd-card-foot {
+    margin-top: 5px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .cmd-card.unplayable {
+    opacity: 0.48;
+    border-style: dashed;
+  }
+  .blood-action-tray {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: linear-gradient(90deg, rgba(244, 63, 94, 0.16) 0%, rgba(212, 163, 89, 0.14) 100%);
+    border: 1px solid rgba(244, 63, 94, 0.55);
+    font-size: 12px;
+  }
+  .blood-action-tray.visible { display: flex; }
+  .blood-payer-pill {
+    padding: 3px 8px;
+    font-size: 10.5px;
+    font-family: var(--font-mono);
+    border-radius: 999px;
+    background: #0f141f;
+    border: 1px solid var(--border-hi);
+  }
+  .blood-payer-pill.selected-payer {
+    border-color: var(--brass);
+    background: var(--brass-dim);
+    color: var(--brass);
+  }
+  .blood-help-btn {
+    padding: 2px 8px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    border-radius: 999px;
+    border-color: rgba(244, 63, 94, 0.45);
+    color: #fda4af;
+    background: rgba(244, 63, 94, 0.1);
+  }
+  @media (max-width: 920px) {
+    #battleScreen[data-mob-tab="hand"] .hand-bar {
+      max-height: 41dvh;
+      overflow-y: auto;
+    }
   }
 
   /* RIGHT TABS: LOG/CHAT, RANKS, RULES */
@@ -944,30 +1113,191 @@
     margin-bottom: 18px;
   }
 
-  /* RESPONSIVE MOBILE & TABLET LAYOUT */
-  @media (max-width: 980px) {
-    html, body { overflow: auto; height: auto; }
-    .app { height: auto; min-height: 100vh; }
-    .topbar { height: auto; flex-wrap: wrap; padding: 8px 10px; gap: 8px; }
-    .brand-sub { display: none; }
-    .hud-center { order: 3; width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
-    .lobby-card { grid-template-columns: 1fr; padding: 18px; gap: 16px; }
-    .forge-header { flex-direction: column; align-items: stretch; }
+  /* COMPACT-HEIGHT LAPTOP & DESKTOP TUNING */
+  @media (min-width: 921px) and (max-height: 860px) {
+    .topbar { min-height: 42px; padding: 3px 10px; }
+    #battleScreen { gap: 6px; padding: 6px; }
+    .hand-bar { min-height: 94px; padding: 6px 10px; gap: 4px; }
+    .cmd-card { padding: 6px 8px; }
+    .insp-card { padding: 8px; margin-bottom: 6px; }
+    .panel-hdr { padding: 7px 10px; }
+    .duel-forecast { width: 318px; padding: 7px 9px; }
+    #forgeScreen { padding: 10px 14px; gap: 8px; }
+    .forge-header { padding: 8px 12px; }
+    .unit-forge-card { padding: 10px 12px; gap: 7px; }
+  }
+  @media (max-width: 1140px) and (min-width: 921px) {
+    .brand-sub, .kbd-hint { display: none; }
+  }
+
+  /* NATIVE SINGLE-SCREEN CELL PHONE & SMALL-SCREEN SHELL (<=920px) */
+  @media (max-width: 920px) {
+    input, select { font-size: 16px; }
+    .brand-sub, .kbd-hint, #wideBoardBtn, #netStatusPill { display: none !important; }
+    .topbar { min-height: 44px; flex-wrap: wrap; padding: 5px 8px; gap: 5px; }
+    .brand-title { font-size: 13.5px; letter-spacing: 0.1em; }
+    .brand-mark { width: 18px; height: 18px; }
+    .brand-mark span { width: 6px; height: 6px; }
+    .hud-center {
+      order: 3;
+      width: 100%;
+      justify-content: space-between;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 5px;
+      padding-top: 2px;
+      scrollbar-width: none;
+    }
+    .hud-center::-webkit-scrollbar { display: none; }
+    .hud-center button, .topbar-actions button { padding: 5px 8px; font-size: 11px; }
+    .turn-pill { padding: 4px 8px; font-size: 10.5px; gap: 5px; max-width: 168px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ap-pip { width: 11px; height: 11px; }
+
+    #lobbyScreen { align-items: flex-start; padding: 10px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .lobby-card { grid-template-columns: 1fr; padding: 14px; gap: 14px; }
+    .lobby-h1 { font-size: 22px; }
+    #forgeScreen { padding: 8px; gap: 8px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .forge-header { flex-direction: column; align-items: stretch; padding: 10px; gap: 10px; }
     .forge-pool-wrap { max-width: none; }
+    .forge-grid { flex: 0 0 auto; overflow: visible; grid-template-columns: 1fr; }
+    .forge-footer { position: sticky; bottom: 0; z-index: 12; padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
+    #lockSquadBtn { flex: 1; padding: 10px 14px !important; }
+
     #battleScreen.active {
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      padding: 8px;
-      overflow: visible;
+      gap: 6px;
+      padding: 6px;
+      overflow: hidden;
+      flex: 1;
+      min-height: 0;
     }
-    .center-col { order: 1; }
-    .board-wrap { min-height: 300px; padding: 6px; }
-    .hand-bar { height: auto; }
-    .cards-row { grid-template-columns: 1fr; }
-    .side-col { order: 2; max-height: 360px; }
-    .duel-forecast { width: min(320px, calc(100% - 14px)); padding: 8px 9px; right: 7px; bottom: 7px; }
-    .cutin-banner { max-width: calc(100% - 16px); left: 8px; top: 38px; }
+    .center-col {
+      order: 1;
+      flex: 1 1 auto;
+      min-height: 0;
+      gap: 6px;
+    }
+    .board-wrap {
+      flex: 1 1 auto;
+      min-height: 215px;
+      border-radius: 9px;
+    }
+    .cam3d-bar {
+      bottom: 6px;
+      padding: 3px 5px;
+      gap: 3px;
+      max-width: calc(100% - 10px);
+      overflow-x: auto;
+    }
+    .cam3d-bar button { padding: 3px 6px; font-size: 9.5px; }
+    #camFastAnimBtn { display: none; }
+    .board-wrap.mode-3d .hover-tooltip { bottom: 36px; left: 6px; right: 6px; font-size: 10px; padding: 4px 7px; }
+    .dice-tray { top: 6px; left: 6px; padding: 5px 8px; gap: 7px; transform-origin: top left; }
+    .die-face { width: 26px; height: 26px; padding: 3px; }
+    .roll-toast { top: 6px; right: 6px; max-width: 220px; font-size: 10.5px; padding: 5px 8px; }
+    .duel-forecast, .duel-forecast.dock-top-left {
+      left: 6px;
+      right: 6px;
+      top: 6px;
+      bottom: auto;
+      width: auto;
+      padding: 6px 8px;
+    }
+    .df-tags { display: none; }
+    .df-rolls { margin-top: 4px; padding-top: 4px; }
+    .cutin-banner { max-width: calc(100% - 12px); left: 6px; top: 34px; padding: 6px 10px; }
+
+    .mobile-drawer-tabs {
+      order: 2;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+      flex-shrink: 0;
+    }
+    .mobile-drawer-tabs button {
+      padding: 6px 4px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 6px;
+    }
+    .mobile-drawer-tabs button.active-mob-tab {
+      background: var(--brass-dim);
+      border-color: var(--brass);
+      color: var(--brass);
+    }
+
+    #battleScreen .hand-bar,
+    #battleScreen #leftSideCol,
+    #battleScreen #rightSideCol {
+      display: none;
+      order: 3;
+      flex: 0 0 34dvh;
+      max-height: 35dvh;
+      min-height: 146px;
+    }
+    #battleScreen[data-mob-tab="hand"] .hand-bar {
+      display: flex;
+      flex: 0 0 auto;
+      min-height: 136px;
+      max-height: 34dvh;
+    }
+    #battleScreen .cards-row {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(162px, 68vw);
+      grid-template-columns: none;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 2px;
+    }
+    #battleScreen[data-mob-tab="unit"] #leftSideCol {
+      display: flex;
+    }
+    #battleScreen[data-mob-tab="unit"] #rosterHdr,
+    #battleScreen[data-mob-tab="unit"] #rosterList {
+      display: none;
+    }
+    #battleScreen[data-mob-tab="roster"] #leftSideCol {
+      display: flex;
+    }
+    #battleScreen[data-mob-tab="roster"] #inspectorBox {
+      display: none;
+    }
+    #battleScreen[data-mob-tab="log"] #rightSideCol {
+      display: flex;
+    }
+  }
+
+  /* Cell Phone Landscape Split Mode */
+  @media (max-width: 920px) and (max-height: 520px) and (orientation: landscape) {
+    .hud-center { order: 0; width: auto; }
+    .topbar { flex-wrap: nowrap; min-height: 38px; padding: 3px 8px; }
+    #battleScreen.active {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      grid-template-rows: auto 1fr;
+      gap: 6px;
+    }
+    .center-col { grid-column: 1; grid-row: 1 / span 2; }
+    .board-wrap { min-height: 0; height: 100%; }
+    .mobile-drawer-tabs { grid-column: 2; grid-row: 1; }
+    #battleScreen #leftSideCol,
+    #battleScreen #rightSideCol,
+    #battleScreen[data-mob-tab="hand"] .hand-bar {
+      grid-column: 2;
+      grid-row: 2;
+      max-height: none;
+      min-height: 0;
+      height: 100%;
+    }
   }
 
   /* v4.1 TACTICAL SOUL: DANGER ZONE, ROLE PORTRAITS, CUT-INS & DUEL FORECAST */
@@ -1223,22 +1553,28 @@
         <div class="ap-pips" id="apPips"></div>
         <span id="apCountText" style="color:var(--brass); font-weight:700;">4/4</span>
       </div>
-      <button id="undoMoveBtn" disabled>UNDO MOVE [Z]</button>
-      <button class="primary" id="endTurnBtn">END TURN [Space]</button>
-      <button id="view3dBtn" title="Toggle 3D WebGL Tabletop vs 2D Tactical Grid [V]" style="border-color:rgba(212,163,89,0.65); color:var(--brass);">3D: ON [V]</button>
-      <button id="dangerZoneBtn" title="Toggle Enemy Threat Perimeter [X]" style="border-color:rgba(244,63,94,0.45); color:#fda4af;">DANGER [X]</button>
-      <button id="legendBtn" title="Visual Board & Token Legend [L]" style="border-color:rgba(56,189,248,0.45); color:#7dd3fc;">? LEGEND [L]</button>
+      <button id="undoMoveBtn" disabled>UNDO<span class="kbd-hint"> [Z]</span></button>
+      <button class="primary" id="endTurnBtn">END TURN<span class="kbd-hint"> [Space]</span></button>
+      <button id="view3dBtn" title="Toggle 3D WebGL Tabletop vs 2D Tactical Grid [V]" style="border-color:rgba(212,163,89,0.65); color:var(--brass);">3D: ON<span class="kbd-hint"> [V]</span></button>
+      <button id="dangerZoneBtn" title="Toggle Enemy Threat Perimeter [X]" style="border-color:rgba(244,63,94,0.45); color:#fda4af;">DANGER<span class="kbd-hint"> [X]</span></button>
+      <button id="legendBtn" title="Visual Board & Token Legend [L]" style="border-color:rgba(56,189,248,0.45); color:#7dd3fc;">?<span class="kbd-hint"> LEGEND [L]</span></button>
+      <button id="wideBoardBtn" title="Expand Arena Width on Desktop & Laptop [F]">⤢ WIDE<span class="kbd-hint"> [F]</span></button>
     </div>
 
     <div class="topbar-actions">
       <span class="turn-pill" id="netStatusPill" style="font-size:11px; padding:4px 10px;">LOCAL MODE</span>
-      <button id="profileBtn">PROFILE</button>
-      <button id="lobbyLbBtn">LEADERBOARD</button>
-      <button id="whatsNewBtn" style="position:relative; border-color:rgba(212,163,89,0.45); color:var(--brass);">v5.0 · WHAT'S NEW<span id="whatsNewDot" style="display:none; position:absolute; top:-3px; right:-3px; width:8px; height:8px; border-radius:50%; background:var(--crit); border:1px solid var(--panel);"></span></button>
-      <button id="howToPlayBtn">HOW TO PLAY</button>
-      <button id="confirmAtkBtn" title="Require a second click on an enemy target to confirm 2d6 attacks">2-CLICK ATK: OFF</button>
-      <button id="soundBtn">SOUND: OFF</button>
       <button id="newMatchBtn" style="display:none;">NEW MATCH</button>
+      <div class="top-menu-wrap" id="topMenuWrap">
+        <button type="button" id="topMenuBtn" title="Menu & Settings">☰ MENU</button>
+        <div class="top-menu-items" id="topMenuPopover">
+          <button id="profileBtn">PROFILE</button>
+          <button id="lobbyLbBtn">LEADERBOARD</button>
+          <button id="whatsNewBtn" style="position:relative; border-color:rgba(212,163,89,0.45); color:var(--brass);">v5.1 · WHAT'S NEW<span id="whatsNewDot" style="display:none; position:absolute; top:-3px; right:-3px; width:8px; height:8px; border-radius:50%; background:var(--crit); border:1px solid var(--panel);"></span></button>
+          <button id="howToPlayBtn">HOW TO PLAY</button>
+          <button id="confirmAtkBtn" title="Require a second click on an enemy target to confirm 2d6 attacks">2-CLICK ATK: OFF</button>
+          <button id="soundBtn">SOUND: OFF</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -1461,9 +1797,9 @@
   </section>
 
   <!-- BATTLE SCREEN -->
-  <section id="battleScreen" class="screen">
+  <section id="battleScreen" class="screen" data-mob-tab="unit">
     <!-- LEFT: INSPECTOR & ROSTER -->
-    <aside class="side-col">
+    <aside class="side-col" id="leftSideCol">
       <div class="panel-hdr" style="gap:6px;">
         <span>Inspector</span>
         <span id="poolTotalsBadge" style="color:var(--brass); font-size:10.5px; letter-spacing:0.03em; white-space:nowrap;"></span>
@@ -1471,10 +1807,10 @@
       <div class="panel-body">
         <div id="inspectorBox">
           <div class="insp-card" style="color:var(--muted); font-size:12.5px;">
-            Select any unit on the board to inspect its Wound Dial, stats, and abilities.
+            Tap or click any unit on the board to inspect its Wound Dial, stats, and Role Special.
           </div>
         </div>
-        <div class="panel-hdr" style="padding:8px 0 6px; margin-top:6px;">
+        <div class="panel-hdr" id="rosterHdr" style="padding:8px 0 6px; margin-top:6px;">
           <span>Battlefield Roster</span>
         </div>
         <div id="rosterList"></div>
@@ -1487,12 +1823,12 @@
         <canvas id="boardCanvas"></canvas>
         <canvas id="board3dCanvas"></canvas>
         <div class="cam3d-bar" id="cam3dBar">
-          <button type="button" id="camOrbitLeftBtn" title="Orbit Camera Left [Q] (or Right-Drag)">⟲ Q</button>
-          <button type="button" id="camOrbitRightBtn" title="Orbit Camera Right [E] (or Right-Drag)">E ⟳</button>
+          <button type="button" id="camOrbitLeftBtn" title="Orbit Camera Left [Q]">⟲<span class="kbd-hint"> Q</span></button>
+          <button type="button" id="camOrbitRightBtn" title="Orbit Camera Right [E]"><span class="kbd-hint">E </span>⟳</button>
           <button type="button" id="camPitchBtn" title="Cycle Camera Tilt Angle">TILT</button>
           <button type="button" id="camPieceStyleBtn" title="Switch Sculpted 3D Miniatures vs Upright HD-2D Standees">STYLE: 3D MINI</button>
           <button type="button" id="camFastAnimBtn" title="Toggle Cinematic vs Instant Choreography">PACE: CINEMATIC</button>
-          <button type="button" id="camResetBtn" title="Reset Camera [R] (Scroll Wheel Zooms)">RESET [R]</button>
+          <button type="button" id="camResetBtn" title="Reset Camera [R]">RESET<span class="kbd-hint"> [R]</span></button>
         </div>
         <div class="board-banner" id="boardBanner"></div>
         <div class="cutin-banner" id="cutinBanner" aria-live="polite"></div>
@@ -1502,18 +1838,29 @@
         <div class="hover-tooltip" id="hoverTooltip"></div>
       </div>
 
+      <div class="mobile-drawer-tabs" id="mobileDrawerTabs">
+        <button type="button" class="active-mob-tab" data-mob-tab="unit">🎯 UNIT</button>
+        <button type="button" data-mob-tab="hand" id="mobHandTabBtn">🃏 CARDS</button>
+        <button type="button" data-mob-tab="roster">👥 SQUADS</button>
+        <button type="button" data-mob-tab="log">💬 LOG</button>
+      </div>
+
       <div class="hand-bar">
         <div class="hand-hdr">
-          <span id="handTitleLabel">Blood Hand (0 AP · Pay Unit HP)</span>
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+            <span id="handTitleLabel">Blood Hand (0 AP · Pay Unit HP)</span>
+            <button type="button" class="blood-help-btn" id="bloodHelpBtn" title="How Blood Hand Cards Work">? HOW IT WORKS</button>
+          </div>
           <span id="trapStatusBar" style="color:var(--brass); font-weight:700; white-space:nowrap;"></span>
           <span id="deckCountLabel" style="white-space:nowrap;">DECK: 15</span>
         </div>
+        <div class="blood-action-tray" id="bloodActionTray"></div>
         <div class="cards-row" id="cardsRow"></div>
       </div>
     </main>
 
     <!-- RIGHT: LOG/CHAT, LEADERBOARD, RULES -->
-    <aside class="side-col">
+    <aside class="side-col" id="rightSideCol">
       <div class="tab-bar">
         <button class="active-tab" data-tab="log">Log &amp; Chat</button>
         <button data-tab="ranks">Leaderboard</button>
@@ -1745,7 +2092,7 @@
 <div class="overlay" id="whatsNewOverlay" style="z-index:55;">
   <div class="modal" style="max-width:580px; text-align:left; max-height:84vh; display:flex; flex-direction:column;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-shrink:0;">
-      <span id="whatsNewVersionBadge" style="font-family:var(--font-mono); font-size:11px; color:var(--brass); letter-spacing:0.1em;">PATCH NOTES · CURRENT v5.0</span>
+      <span id="whatsNewVersionBadge" style="font-family:var(--font-mono); font-size:11px; color:var(--brass); letter-spacing:0.1em;">PATCH NOTES · CURRENT v5.1</span>
       <button id="whatsNewCloseBtn" style="padding:4px 10px; font-size:11.5px;">Close</button>
     </div>
     <h2 style="font-size:20px; margin-bottom:10px; text-align:left; flex-shrink:0;">What's New in FRACTURE</h2>
@@ -2614,6 +2961,8 @@
   function showScreen(name) {
     Object.values(screens).forEach(s => s.classList.remove('active'));
     screens[name].classList.add('active');
+    document.querySelector('.app')?.classList.toggle('in-battle', name === 'battle');
+    document.getElementById('topMenuPopover')?.classList.remove('open');
     document.getElementById('battleHud').style.display = name === 'battle' ? 'flex' : 'none';
     document.getElementById('newMatchBtn').style.display = name === 'lobby' ? 'none' : 'inline-block';
     if (name === 'battle') {
@@ -5141,6 +5490,13 @@
       if (movedOntoTile && targetObj.alive) checkMineTrigger(targetObj);
     }
 
+    if (!isRemote) {
+      const toastSummary = card.target === 'trap'
+        ? `<strong style="color:#d4a359;">🪤 SECRET TRAP ARMED (0 AP)</strong><br/>${payer.name} paid ${card.cost} HP (${payer.hp}/${payer.maxHP} left) — hidden until rival triggers it!`
+        : `<strong style="color:#fda4af;">🩸 ${card.name.toUpperCase()} PLAYED (0 AP)</strong><br/>${payer.name} paid ${card.cost} HP (${payer.hp}/${payer.maxHP} left)${targetObj && targetObj.name ? ` → hit ${targetObj.name}` : ''}!`;
+      showRollToast(toastSummary, card.target === 'trap' ? '#d4a359' : '#f43f5e');
+    }
+
     hand.splice(cardIdx, 1);
     STATE.actionMode = 'normal';
     STATE.activeCardIndex = null;
@@ -6090,12 +6446,16 @@
 
   function resizeCanvas() {
     const wrap = document.getElementById('boardWrap');
-    const w = wrap.clientWidth - 20;
-    const h = Math.max(264, wrap.clientHeight - 76);
-    tileSize = Math.max(44, Math.floor(Math.min(w / COLS, h / ROWS)));
+    const isCompact = (typeof window !== 'undefined' ? window.innerWidth : 1200) <= 920;
+    const padW = isCompact ? 8 : 18;
+    const padH = isCompact ? 12 : 42;
+    const minTile = isCompact ? 28 : 38;
+    const w = Math.max(180, wrap.clientWidth - padW);
+    const h = Math.max(160, wrap.clientHeight - padH);
+    tileSize = Math.max(minTile, Math.floor(Math.min(w / COLS, h / ROWS)));
     boardW = tileSize * COLS;
     boardH = tileSize * ROWS;
-    boardDpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
+    boardDpr = Math.min(isCompact ? 2.0 : 2.5, Math.max(1, window.devicePixelRatio || 1));
     canvas.style.width = `${boardW}px`;
     canvas.style.height = `${boardH}px`;
     canvas.width = Math.round(boardW * boardDpr);
@@ -6236,7 +6596,7 @@
 
   function drawBoard() {
     requestAnimationFrame(drawBoard);
-    if (!screens.battle.classList.contains('active') || !STATE.grid.length) return;
+    if ((typeof document !== 'undefined' && document.hidden) || !screens.battle.classList.contains('active') || !STATE.grid.length) return;
     const nowMs = performance.now();
     const now = nowMs * 0.004;
     const inHitStop = nowMs < (STATE.hitStopUntil || 0);
@@ -7370,14 +7730,16 @@
       if (sel && sel.owner === STATE.activePlayer) {
         if (clickedUnit && clickedUnit.owner !== sel.owner) {
           if (canUnitAttack(sel) && getAttackableTargets(sel).includes(clickedUnit)) {
-            if (STATE.confirmAttacks && STATE.pendingAttackTargetId !== clickedUnit.id) {
+            const needConfirm = Boolean(STATE.confirmAttacks || STATE.lastInputTouch);
+            if (needConfirm && STATE.pendingAttackTargetId !== clickedUnit.id) {
               STATE.pendingAttackTargetId = clickedUnit.id;
+              STATE.hoverCell = { r, c };
               Sound.click();
               const prev = previewAttackDamage(sel, clickedUnit);
               const lo = Math.max(2, Math.round(prev.total * 0.65));
               const hi = Math.max(2, Math.round(prev.total * 1.5));
               showRollToast(
-                `<strong style="color:#facc15;">🎯 CONFIRM ATTACK ON ${clickedUnit.name}</strong><br/>Click <strong>${clickedUnit.name}</strong> again to fire (${lo}–${hi} DMG · 2 AP) or Esc to cancel.`,
+                `<strong style="color:#facc15;">🎯 ${STATE.lastInputTouch ? 'TAP AGAIN TO STRIKE' : 'CONFIRM ATTACK ON'} ${clickedUnit.name}</strong><br/>${STATE.lastInputTouch ? 'Tap' : 'Click'} <strong>${clickedUnit.name}</strong> again to fire (${lo}–${hi} DMG · 2 AP).`,
                 '#facc15'
               );
               renderBattleUI();
@@ -7437,6 +7799,10 @@
       STATE.selectedUnitId = clickedUnit.id;
       STATE.actionMode = 'normal';
       STATE.activeCardIndex = null;
+      if (typeof setMobileBattleTab === 'function' && (typeof window !== 'undefined' ? window.innerWidth : 1200) <= 920) {
+        const curMobTab = document.getElementById('battleScreen')?.getAttribute('data-mob-tab');
+        if (curMobTab !== 'hand') setMobileBattleTab('unit');
+      }
       renderBattleUI();
     }
   }
@@ -7577,13 +7943,23 @@
       return out;
     }
 
+    let isMobileGpu = false;
+    let lastRenderMs = 0;
+    function detectMobileGpu() {
+      if (typeof window === 'undefined') return false;
+      const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      return coarse || window.innerWidth <= 920;
+    }
+
     function ensureInit() {
       if (ready) return true;
       if (initFailed || !hasThree()) return false;
       const THREE = window.THREE;
       try {
-        renderer = new THREE.WebGLRenderer({ canvas: c3d, antialias: true, alpha: false, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+        isMobileGpu = detectMobileGpu();
+        const maxPr = isMobileGpu ? 1.65 : 2.0;
+        renderer = new THREE.WebGLRenderer({ canvas: c3d, antialias: !isMobileGpu || (window.devicePixelRatio || 1) < 2, alpha: false, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(maxPr, window.devicePixelRatio || 1));
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         if (THREE.ACESFilmicToneMapping !== undefined) {
@@ -7603,11 +7979,12 @@
         hemiLight = new THREE.HemisphereLight(0x9ec5ff, 0x18141f, 0.72);
         scene.add(hemiLight);
 
+        const shadowRes = isMobileGpu ? 1024 : 2048;
         sunLight = new THREE.DirectionalLight(0xfff1d6, 1.18);
         sunLight.position.set(5.5, 9.8, 6.2);
         sunLight.castShadow = true;
-        sunLight.shadow.mapSize.width = 2048;
-        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.mapSize.width = shadowRes;
+        sunLight.shadow.mapSize.height = shadowRes;
         sunLight.shadow.camera.near = 1;
         sunLight.shadow.camera.far = 28;
         sunLight.shadow.camera.left = -7.5;
@@ -7629,8 +8006,7 @@
         diceGroup = new THREE.Group();
         scene.add(mapGroup, minesGroup, synergyGroup, unitsGroup, vfxGroup, diceGroup);
 
-        // Ambient drifting tabletop dust/ember motes
-        const moteCount = 64;
+        const moteCount = isMobileGpu ? 28 : 64;
         const posArr = new Float32Array(moteCount * 3);
         for (let i = 0; i < moteCount; i++) {
           posArr[i * 3] = (Math.random() - 0.5) * 13;
@@ -8580,8 +8956,15 @@
 
     function renderFrame(nowMs, inHitStop) {
       if (!ensureInit()) return;
+      isMobileGpu = detectMobileGpu();
+      const busyAnim = vfx3d.length > 0 || dice3d.length > 0 || duelFocusLife > 0.01 || Math.abs(camTargetYaw - camYaw) > 0.004 || STATE.units.some(u => u.alive && ((u.strideQueue && u.strideQueue.length) || (u.lunge3d || 0) > 0.02));
+      if (isMobileGpu && !busyAnim && lastRenderMs > 0 && (nowMs - lastRenderMs) < 30) return;
+      lastRenderMs = nowMs;
       const wrap = document.getElementById('boardWrap');
       if (wrap && !wrap.classList.contains('mode-3d')) resize();
+      const maxPr = isMobileGpu ? 1.65 : 2.0;
+      const wantPr = Math.min(maxPr, window.devicePixelRatio || 1);
+      if (Math.abs(renderer.getPixelRatio() - wantPr) > 0.05) renderer.setPixelRatio(wantPr);
       if (c3d.width < 100 || Math.abs(c3d.clientWidth - c3d.width / renderer.getPixelRatio()) > 4) resize();
 
       rebuildMapIfNeeded();
@@ -8763,9 +9146,23 @@
       camFocusX += (wantFx - camFocusX) * 0.14;
       camFocusZ += (wantFz - camFocusZ) * 0.14;
 
-      const span = Math.max(COLS, ROWS * 1.18);
+      // Exact Horizontal & Vertical Aspect-Ratio Frustum Fit (Portrait Phone, Landscape Phone & Desktop)
+      const aspect = Math.max(0.42, camera.aspect || 1.33);
+      const vFovRad = ((camera.fov || 39) * Math.PI) / 180;
+      const tanHalfV = Math.tan(vFovRad * 0.5);
+      const tanHalfH = tanHalfV * aspect;
+      const absCos = Math.abs(Math.cos(camYaw));
+      const absSin = Math.abs(Math.sin(camYaw));
+      const worldW = COLS + 0.85;
+      const worldD = ROWS + 0.85;
+      const projW = absCos * worldW + absSin * worldD;
+      const projD = absSin * worldW + absCos * worldD;
+      const projH = projD * Math.sin(camPitch) + 1.95 * Math.cos(camPitch);
+      const distForV = (projH * 0.56) / tanHalfV;
+      const distForH = (projW * 0.54) / tanHalfH;
+      const baseRadius = Math.max(distForV, distForH);
       const effZoom = Math.max(0.55, camZoom - camZoomPunch);
-      const radius = span * 1.14 * effZoom;
+      const radius = baseRadius * effZoom;
       let shakeX = 0, shakeY = 0;
       if ((STATE.boardShake || 0) > 0.2) {
         shakeX = (Math.random() - 0.5) * STATE.boardShake * 0.018;
@@ -8800,43 +9197,79 @@
 
     function bindPointerControls() {
       if (!c3d) return;
-      let dragging = false, movedDist = 0, lastX = 0, lastY = 0;
+      const activePointers = new Map();
+      let dragging = false, movedDist = 0, lastX = 0, lastY = 0, lastPinchDist = 0, lastPtrType = 'mouse';
       c3d.addEventListener('contextmenu', e => e.preventDefault());
       c3d.addEventListener('pointerdown', e => {
+        lastPtrType = e.pointerType || 'mouse';
+        STATE.lastInputTouch = lastPtrType === 'touch';
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size === 2) {
+          const pts = [...activePointers.values()];
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          movedDist = 999;
+          return;
+        }
         dragging = true;
         movedDist = 0;
         lastX = e.clientX;
         lastY = e.clientY;
       });
-      window.addEventListener('pointerup', () => { dragging = false; });
+      const endPointer = e => {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) lastPinchDist = 0;
+        if (activePointers.size === 0) dragging = false;
+      };
+      window.addEventListener('pointerup', endPointer);
+      window.addEventListener('pointercancel', endPointer);
       c3d.addEventListener('pointermove', e => {
         if (!isActive()) return;
+        if (activePointers.has(e.pointerId)) {
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+        if (activePointers.size === 2) {
+          const pts = [...activePointers.values()];
+          const curDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          if (lastPinchDist > 12) {
+            const delta = (lastPinchDist - curDist) * 0.0045;
+            camTargetZoom = Math.max(0.60, Math.min(1.45, camTargetZoom + delta));
+          }
+          lastPinchDist = curDist;
+          return;
+        }
+        const dragThresh = (e.pointerType === 'touch') ? 16 : 6;
         if (dragging) {
           const dx = e.clientX - lastX;
           const dy = e.clientY - lastY;
           lastX = e.clientX;
           lastY = e.clientY;
           movedDist += Math.hypot(dx, dy);
-          if (movedDist > 6 || e.buttons === 2 || e.shiftKey) {
+          if (movedDist > dragThresh || e.buttons === 2 || e.shiftKey) {
             camTargetYaw -= dx * 0.0075;
             camTargetPitch = Math.max(0.52, Math.min(1.36, camTargetPitch + dy * 0.0055));
             return;
           }
         }
-        const cell = pickCellFromEvent(e);
-        if (cell) handleBoardHoverCell(cell.r, cell.c);
-        else clearBoardHover();
+        if (e.pointerType !== 'touch') {
+          const cell = pickCellFromEvent(e);
+          if (cell) handleBoardHoverCell(cell.r, cell.c);
+          else clearBoardHover();
+        }
       });
       c3d.addEventListener('pointerleave', clearBoardHover);
       c3d.addEventListener('click', e => {
-        if (!isActive() || movedDist > 7) return;
+        const tapLimit = lastPtrType === 'touch' ? 16 : 7;
+        if (!isActive() || movedDist > tapLimit) return;
         const cell = pickCellFromEvent(e);
-        if (cell) handleBoardClickCell(cell.r, cell.c);
+        if (cell) {
+          if (lastPtrType === 'touch') handleBoardHoverCell(cell.r, cell.c);
+          handleBoardClickCell(cell.r, cell.c);
+        }
       });
       c3d.addEventListener('wheel', e => {
         if (!isActive()) return;
         e.preventDefault();
-        camTargetZoom = Math.max(0.64, Math.min(1.42, camTargetZoom + (e.deltaY > 0 ? 0.07 : -0.07)));
+        camTargetZoom = Math.max(0.60, Math.min(1.45, camTargetZoom + (e.deltaY > 0 ? 0.07 : -0.07)));
       }, { passive: false });
     }
 
@@ -8864,6 +9297,10 @@
     };
   })();
 
+  canvas.addEventListener('pointerdown', e => {
+    STATE.lastInputTouch = (e.pointerType === 'touch');
+  });
+
   function spawn3dDiceRoll(roll) {
     Fracture3D.spawnDice3d(roll);
   }
@@ -8871,22 +9308,93 @@
     Fracture3D.focusDuel(attacker, target, strength);
   }
 
+  function setMobileBattleTab(tabName) {
+    const bs = document.getElementById('battleScreen');
+    if (bs) bs.setAttribute('data-mob-tab', tabName);
+    document.querySelectorAll('#mobileDrawerTabs button').forEach(btn => {
+      btn.classList.toggle('active-mob-tab', btn.getAttribute('data-mob-tab') === tabName);
+    });
+    resizeCanvas();
+  }
+  document.querySelectorAll('#mobileDrawerTabs button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      Sound.click();
+      setMobileBattleTab(btn.getAttribute('data-mob-tab') || 'unit');
+    });
+  });
+
+  const WIDE_BOARD_KEY = 'fracture_wide_board_v1';
+  function syncWideBoardBtn() {
+    const wide = Boolean(STATE.wideBoard);
+    document.querySelector('.app')?.classList.toggle('wide-board', wide);
+    const wb = document.getElementById('wideBoardBtn');
+    if (wb) {
+      wb.innerHTML = wide ? '⤡ SPLIT<span class="kbd-hint"> [F]</span>' : '⤢ WIDE<span class="kbd-hint"> [F]</span>';
+      wb.style.borderColor = wide ? 'var(--brass)' : 'var(--border)';
+      wb.style.color = wide ? 'var(--brass)' : 'var(--ink)';
+    }
+  }
+  function toggleWideBoard(force = null) {
+    STATE.wideBoard = force !== null ? Boolean(force) : !STATE.wideBoard;
+    try { localStorage.setItem(WIDE_BOARD_KEY, STATE.wideBoard ? '1' : '0'); } catch (_) {}
+    syncWideBoardBtn();
+    resizeCanvas();
+    requestAnimationFrame(() => resizeCanvas());
+  }
+  try { STATE.wideBoard = localStorage.getItem(WIDE_BOARD_KEY) === '1'; } catch (_) {}
+  document.getElementById('wideBoardBtn')?.addEventListener('click', () => { Sound.click(); toggleWideBoard(); });
+
+  document.getElementById('topMenuBtn')?.addEventListener('click', e => {
+    e.stopPropagation();
+    Sound.click();
+    document.getElementById('topMenuPopover')?.classList.toggle('open');
+  });
+  document.addEventListener('click', e => {
+    const wrap = document.getElementById('topMenuWrap');
+    const pop = document.getElementById('topMenuPopover');
+    if (pop?.classList.contains('open') && wrap && !wrap.contains(e.target)) {
+      pop.classList.remove('open');
+    }
+  });
+
+  document.getElementById('bloodHelpBtn')?.addEventListener('click', () => {
+    Sound.click();
+    showModal(
+      'HOW BLOOD HAND CARDS WORK',
+      'Blood Cards let you bend the turn economy using fighter Hit Points instead of Action Points:',
+      [{ label: 'Got It', primary: true, onClick: () => hideModal() }],
+      `<div style="text-align:left; font-size:12.5px; line-height:1.5; color:#cbd5e1; display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+        <div style="padding:8px 10px; border-radius:7px; background:#0f131b; border:1px solid var(--border);"><strong style="color:var(--brass);">1. Always 0 Action Points:</strong> Play Blood Cards before, between, or <em>after</em> moving and attacking—even when you have <strong>0 AP left</strong>!</div>
+        <div style="padding:8px 10px; border-radius:7px; background:#0f131b; border:1px solid var(--border);"><strong style="color:#fda4af;">2. A Fighter Pays the HP Cost:</strong> Any friendly fighter with more HP than the card cost can pay (units can never kill themselves paying Blood—and dropping into Bloodied or Critical HP unlocks Wound-Dial stat boosts!).</div>
+        <div style="padding:8px 10px; border-radius:7px; background:#0f131b; border:1px solid var(--border);"><strong style="color:#38bdf8;">3. One-Tap Guided Casting:</strong> Tap any playable card to auto-pick a healthy fighter and open the <strong>Cast / Target Bar</strong>—tap <strong>⚡ Cast Now</strong>, pick an enemy button directly, or tap a highlighted tile to teleport!</div>
+      </div>`
+    );
+  });
+
   function syncView3dBtn() {
     const btn = document.getElementById('view3dBtn');
     const styleBtn = document.getElementById('camPieceStyleBtn');
     const paceBtn = document.getElementById('camFastAnimBtn');
+    const handTabBtn = document.getElementById('mobHandTabBtn');
     const active3d = Fracture3D.isActive();
     if (btn) {
-      btn.textContent = active3d ? '3D: ON [V]' : '2D GRID [V]';
+      btn.innerHTML = active3d ? '3D: ON<span class="kbd-hint"> [V]</span>' : '2D<span class="kbd-hint"> [V]</span>';
       btn.style.borderColor = active3d ? 'rgba(212,163,89,0.75)' : 'var(--border-hi)';
       btn.style.color = active3d ? 'var(--brass)' : 'var(--muted)';
     }
     if (styleBtn) {
-      styleBtn.textContent = STATE.pieceStyle === 'standee' ? 'STYLE: HD-2D' : 'STYLE: 3D MINI';
+      const isSmall = (typeof window !== 'undefined' ? window.innerWidth : 1200) <= 920;
+      styleBtn.textContent = STATE.pieceStyle === 'standee' ? (isSmall ? 'HD-2D' : 'STYLE: HD-2D') : (isSmall ? '3D MINI' : 'STYLE: 3D MINI');
     }
     if (paceBtn) {
       paceBtn.textContent = STATE.fastAnim ? 'PACE: FAST' : 'PACE: CINEMATIC';
     }
+    if (handTabBtn) {
+      const viewer = (STATE.mode === 'online' && !STATE.isSpectator) ? STATE.localPlayerNum : STATE.activePlayer;
+      const cnt = (STATE.hands?.[viewer] || []).length;
+      handTabBtn.textContent = `🃏 CARDS (${cnt})`;
+    }
+    syncWideBoardBtn();
     document.getElementById('boardWrap')?.classList.toggle('mode-3d', active3d);
   }
 
@@ -9199,50 +9707,188 @@
     }
     const viewer = STATE.mode === 'online' ? STATE.localPlayerNum : ((STATE.mode === 'ai' || STATE.mode === 'tutorial') ? 1 : STATE.activePlayer);
     const hand = STATE.hands[viewer] || [];
+    const myLiving = STATE.units.filter(u => u.alive && u.owner === viewer);
+    const selectedOwn = myLiving.find(u => u.id === STATE.selectedUnitId) || null;
+
+    const getEligiblePayers = card => {
+      return myLiving.filter(u => {
+        if (u.hp <= card.cost) return false;
+        if (card.target === 'enemy_4') return getCardValidTargets(card, u).units.length > 0;
+        if (card.target === 'tile_ally') return getCardValidTargets(card, u).tiles.length > 0;
+        return true;
+      }).sort((a, b) => b.hp - a.hp);
+    };
+
+    const getCardKindBadge = card => {
+      if (card.id === 'overdrive') return { txt: '⚡ +2 AP · 0 AP', bg: 'rgba(250,204,21,0.16)', col: '#fde047' };
+      if (card.target === 'self_or_ally') return { txt: '🛡 BUFF · 0 AP', bg: 'rgba(56,189,248,0.16)', col: '#7dd3fc' };
+      if (card.target === 'trap') return { txt: '🪤 SECRET TRAP · 0 AP', bg: 'rgba(212,163,89,0.18)', col: '#f3c984' };
+      if (card.target === 'tile_ally') return { txt: '🏃 TELEPORT · 0 AP', bg: 'rgba(45,212,191,0.16)', col: '#5eead4' };
+      return { txt: '💥 RNG 4 SPELL · 0 AP', bg: 'rgba(168,85,247,0.18)', col: '#d8b4fe' };
+    };
+
     const handTitleEl = document.getElementById('handTitleLabel');
     if (handTitleEl) {
-      const myLiving = STATE.units.filter(u => u.alive && u.owner === viewer);
       const canAffordAnyCard = isMyTurn() && viewer === STATE.activePlayer && STATE.ap === 0 &&
-        hand.some(c => myLiving.some(u => u.hp > c.cost));
+        hand.some(c => getEligiblePayers(c).length > 0);
       if (canAffordAnyCard) {
-        handTitleEl.innerHTML = '<strong style="color:var(--brass);">⚡ 0 AP LEFT — BLOOD CARDS STILL COST 0 AP (PAY HP)!</strong>';
+        handTitleEl.innerHTML = '<strong style="color:var(--brass);">⚡ 0 AP LEFT — TAP ANY BLOOD CARD BELOW (COSTS 0 AP)!</strong>';
       } else {
-        handTitleEl.textContent = 'Blood Hand (0 AP · Pay Unit HP)';
+        handTitleEl.textContent = 'Blood Hand (0 AP · Fighter Pays HP)';
       }
     }
     document.getElementById('deckCountLabel').textContent = `DECK: ${(STATE.decks[viewer] || []).length}`;
-    cardsRow.classList.toggle('locked', !isMyTurn() || viewer !== STATE.activePlayer);
+    const canUseHand = isMyTurn() && viewer === STATE.activePlayer && !STATE.gameOver;
+    cardsRow.classList.toggle('locked', !canUseHand);
+
+    // Render Guided 1-Tap Blood Card Action Tray when a card is armed/selected
+    const actionTray = document.getElementById('bloodActionTray');
+    if (actionTray) {
+      if (canUseHand && STATE.actionMode === 'card' && STATE.activeCardIndex !== null && hand[STATE.activeCardIndex]) {
+        const activeCard = hand[STATE.activeCardIndex];
+        const payers = getEligiblePayers(activeCard);
+        let activePayer = (selectedOwn && payers.some(p => p.id === selectedOwn.id)) ? selectedOwn : (payers[0] || null);
+        if (activePayer && activePayer.id !== STATE.selectedUnitId) {
+          STATE.selectedUnitId = activePayer.id;
+        }
+        if (!activePayer) {
+          actionTray.classList.remove('visible');
+          STATE.actionMode = 'normal';
+          STATE.activeCardIndex = null;
+        } else {
+          const afterHp = activePayer.hp - activeCard.cost;
+          const validTargets = getCardValidTargets(activeCard, activePayer);
+          const payerButtonsHtml = payers.length > 1
+            ? `<div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;"><span style="font-family:var(--font-mono); font-size:10px; color:var(--muted);">WHO PAYS:</span>${payers.map(p => `<button type="button" class="blood-payer-pill${p.id === activePayer.id ? ' selected-payer' : ''}" data-payer-id="${p.id}">${p.name} (${p.hp}→${p.hp - activeCard.cost} HP)</button>`).join('')}</div>`
+            : `<span style="font-family:var(--font-mono); font-size:11px; color:#fda4af;"><strong>${activePayer.name}</strong> pays ${activeCard.cost} HP (${activePayer.hp} → <strong>${afterHp} HP</strong>)</span>`;
+
+          let stepActionHtml = '';
+          if (activeCard.target === 'instant' || activeCard.target === 'self_or_ally' || activeCard.target === 'trap') {
+            const verb = activeCard.target === 'trap' ? '🪤 ARM SECRET TRAP' : `⚡ CAST ${activeCard.name.toUpperCase()}`;
+            stepActionHtml = `<button type="button" class="primary" id="bloodConfirmCastBtn" style="padding:5px 12px; font-size:11.5px;">${verb} (0 AP)</button>`;
+          } else if (activeCard.target === 'enemy_4') {
+            stepActionHtml = `<div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${validTargets.units.map(foe => `<button type="button" class="primary" data-blood-foe="${foe.id}" style="padding:5px 10px; font-size:11px;">🎯 Hit ${foe.name} (${foe.hp} HP)</button>`).join('')}</div>`;
+          } else if (activeCard.target === 'tile_ally') {
+            stepActionHtml = `<span style="font-family:var(--font-mono); font-size:11px; color:#5eead4;">🏃 Tap any highlighted tile within 3 steps on the board above!</span>`;
+          }
+
+          actionTray.innerHTML = `
+            <div style="display:flex; flex-direction:column; gap:4px; min-width:180px; flex:1;">
+              <div><strong style="color:var(--ink);">🩸 ${activeCard.name}</strong> <span style="color:var(--muted); font-size:11.5px;">— ${activeCard.desc}</span></div>
+              ${payerButtonsHtml}
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              ${stepActionHtml}
+              <button type="button" id="bloodCancelCastBtn" style="padding:5px 9px; font-size:11px;">Cancel</button>
+            </div>
+          `;
+          actionTray.classList.add('visible');
+
+          actionTray.querySelectorAll('[data-payer-id]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              Sound.click();
+              STATE.selectedUnitId = Number(btn.getAttribute('data-payer-id'));
+              renderBattleUI();
+            });
+          });
+          actionTray.querySelector('#bloodConfirmCastBtn')?.addEventListener('click', () => {
+            playBloodCard(STATE.activeCardIndex, activePayer);
+          });
+          actionTray.querySelectorAll('[data-blood-foe]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const foe = STATE.units.find(u => u.id === Number(btn.getAttribute('data-blood-foe')) && u.alive);
+              if (foe) playBloodCard(STATE.activeCardIndex, activePayer, foe);
+            });
+          });
+          actionTray.querySelector('#bloodCancelCastBtn')?.addEventListener('click', () => {
+            Sound.click();
+            STATE.actionMode = 'normal';
+            STATE.activeCardIndex = null;
+            renderBattleUI();
+          });
+        }
+      } else {
+        actionTray.classList.remove('visible');
+        actionTray.innerHTML = '';
+      }
+    }
+
     cardsRow.innerHTML = '';
     hand.forEach((card, idx) => {
       const cEl = document.createElement('div');
       const isTutCard = STATE.mode === 'tutorial' && STATE.tutorialStep === 3 && card.id === 'trap_deflect';
-      cEl.className = 'cmd-card' + (STATE.actionMode === 'card' && STATE.activeCardIndex === idx ? ' active-card' : '') + (isTutCard ? ' tutorial-pulse' : '');
+      const isArmedCard = STATE.actionMode === 'card' && STATE.activeCardIndex === idx;
+      const payers = getEligiblePayers(card);
+      const previewPayer = (selectedOwn && payers.some(p => p.id === selectedOwn.id)) ? selectedOwn : (payers[0] || null);
+      const playable = payers.length > 0;
+      const badge = getCardKindBadge(card);
+
+      let footText = '';
+      let footColor = '#34d399';
+      if (!playable) {
+        const anyHpEnough = myLiving.some(u => u.hp > card.cost);
+        footText = !anyHpEnough
+          ? `Need unit >${card.cost} HP`
+          : (card.target === 'enemy_4' ? 'No foe within 4 tiles' : 'No open tile nearby');
+        footColor = 'var(--muted)';
+      } else if (isArmedCard && (card.target === 'instant' || card.target === 'self_or_ally' || card.target === 'trap')) {
+        footText = '⚡ Tap again or Cast above!';
+        footColor = '#facc15';
+      } else if (isArmedCard) {
+        footText = card.target === 'enemy_4' ? '🎯 Pick foe above or on board' : '🏃 Tap highlighted board tile';
+        footColor = '#facc15';
+      } else if (card.target === 'enemy_4') {
+        const nFoes = getCardValidTargets(card, previewPayer).units.length;
+        footText = `🎯 ${nFoes} in Rng · ${previewPayer.name} (${previewPayer.hp}→${previewPayer.hp - card.cost})`;
+      } else {
+        footText = `▶ ${previewPayer.name} pays (${previewPayer.hp}→${previewPayer.hp - card.cost} HP)`;
+      }
+
+      cEl.className = 'cmd-card'
+        + (isArmedCard ? ' active-card' : '')
+        + (!playable && canUseHand ? ' unplayable' : '')
+        + (isTutCard ? ' tutorial-pulse' : '');
       cEl.innerHTML = `
-        <div class="cmd-card-top">
-          <span class="cmd-card-name">${card.name}</span>
-          <span class="blood-cost">-${card.cost} HP</span>
+        <div>
+          <div class="cmd-card-top">
+            <span class="cmd-card-name">${card.name}</span>
+            <span class="blood-cost">-${card.cost} HP</span>
+          </div>
+          <span class="cmd-card-kind" style="background:${badge.bg}; color:${badge.col};">${badge.txt}</span>
+          <div class="cmd-card-desc">${card.desc}</div>
         </div>
-        <div class="cmd-card-desc">${card.desc}</div>
+        <div class="cmd-card-foot" style="color:${footColor};">
+          <span>${footText}</span>
+        </div>
       `;
       cEl.addEventListener('click', () => {
-        if (!isMyTurn() || viewer !== STATE.activePlayer) return;
-        const payer = STATE.units.find(u => u.id === STATE.selectedUnitId && u.alive && u.owner === STATE.activePlayer);
-        if (!payer) {
-          addLog('Select one of your units to pay the Blood Cost.', 'sys');
-          return;
-        }
-        if (payer.hp <= card.cost) {
-          addLog(`${payer.name} needs more than ${card.cost} HP to pay for ${card.name}.`, 'sys');
+        if (!canUseHand) return;
+        if (!playable || !previewPayer) {
+          Sound.click();
+          const anyHpEnough = myLiving.some(u => u.hp > card.cost);
+          const why = !anyHpEnough
+            ? `None of your fighters currently have more than ${card.cost} HP (units cannot kill themselves paying Blood Costs).`
+            : (card.target === 'enemy_4' ? `Move one of your fighters (> ${card.cost} HP) within 4 tiles of an enemy first.` : `No open walkable tile within 3 steps.`);
+          showRollToast(`<strong style="color:var(--warn);">CANNOT PLAY ${card.name.toUpperCase()}</strong><br/>${why}`, 'var(--warn)');
           return;
         }
         Sound.click();
-        if (card.target === 'instant' || card.target === 'self_or_ally' || card.target === 'trap') {
-          playBloodCard(idx, payer);
-        } else {
-          STATE.actionMode = 'card';
-          STATE.activeCardIndex = idx;
-          renderBattleUI();
+        // Tutorial Step 3 or 2nd click on an armed Instant/Buff/Trap card casts immediately!
+        if ((isTutCard || isArmedCard) && (card.target === 'instant' || card.target === 'self_or_ally' || card.target === 'trap')) {
+          playBloodCard(idx, previewPayer);
+          return;
         }
+        // Toggle off if clicking an already-armed targeted card
+        if (isArmedCard) {
+          STATE.actionMode = 'normal';
+          STATE.activeCardIndex = null;
+          renderBattleUI();
+          return;
+        }
+        STATE.selectedUnitId = previewPayer.id;
+        STATE.actionMode = 'card';
+        STATE.activeCardIndex = idx;
+        renderBattleUI();
       });
       cardsRow.appendChild(cEl);
     });
@@ -9417,6 +10063,9 @@
     if (e.code === 'KeyV') {
       Sound.click();
       toggleView3d();
+    } else if (e.code === 'KeyF') {
+      Sound.click();
+      toggleWideBoard();
     } else if (e.code === 'KeyQ' && Fracture3D.isActive()) {
       Fracture3D.orbitBy(-Math.PI * 0.22);
     } else if (e.code === 'KeyE' && Fracture3D.isActive()) {
@@ -9556,9 +10205,18 @@
   /* ============================================================================
      13. WHAT'S NEW / VERSION CHANGELOG MODAL
      ============================================================================ */
-  const APP_VERSION = '5.0';
+  const APP_VERSION = '5.1';
   const SEEN_VER_KEY = 'fracture_seen_version_v1';
   const CHANGELOG = [
+    {
+      ver: 'v5.1',
+      tag: 'PHONE, DESKTOP & BLOOD UX',
+      title: 'Cell Phone & Desktop Optimization + Guided 1-Tap Blood Hand System',
+      items: [
+        'Adaptive Cell Phone & Desktop Engine: Mobile GPU profiling (1.65x DPR cap, 1024 shadows, 30fps idle battery-saver, background tab pause), exact horizontal + vertical aspect-ratio 3D camera fit, 2-finger pinch-to-zoom, 4-tab single-screen phone command dock (Unit, Cards, Squads, Log), and Desktop Wide Arena [F] + clutter-free ☰ MENU header.',
+        'Guided Blood Hand Redesign: Every Blood Card now shows a clear 0-AP Type Badge, live Who-Pays HP preview (e.g., AEGIS 30→25 HP), plain-English availability, auto-payer selection, a 1-Tap Guided Cast & Enemy Target Bar right above your hand, celebratory on-board toasts, and a ? HOW IT WORKS quick guide.'
+      ]
+    },
     {
       ver: 'v5.0',
       tag: 'HD-3D TABLETOP',
