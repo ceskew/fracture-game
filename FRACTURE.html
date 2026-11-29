@@ -6355,6 +6355,35 @@
           const tgt = enemies().find(e => dist(healthy.r, healthy.c, e.r, e.c) <= 4 && e.shield > 0);
           if (tgt) { playBloodCard(i, healthy, tgt); cardsPlayed++; await wait(380); continue; }
         }
+        if (card.id === 'phase' && (diff === 'hard' || STATE.winMode === 'conduit')) {
+          const candidates = aiUnits().filter(u => u.hp > card.cost + hpBuffer && STATE.grid[u.r][u.c] !== 'conduit');
+          let phased = false;
+          for (const pu of candidates) {
+            const openTiles = [];
+            for (let r = 0; r < ROWS; r++) {
+              for (let c = 0; c < COLS; c++) {
+                const d = dist(pu.r, pu.c, r, c);
+                if (d < 1 || d > 3 || isImpassable(STATE.grid[r][c]) || unitAt(r, c) || STATE.grid[r][c] === 'rift') continue;
+                const mHere = mineAt(r, c);
+                if (mHere && mHere.owner !== aiOwner) continue;
+                openTiles.push({ r, c });
+              }
+            }
+            const condSpot = STATE.winMode === 'conduit' ? openTiles.find(t => STATE.grid[t.r][t.c] === 'conduit') : null;
+            const flankSpot = (diff === 'hard' && getAttackableTargets(pu).length === 0)
+              ? openTiles.find(t => enemies().some(e => dist(t.r, t.c, e.r, e.c) === 1))
+              : null;
+            const chosen = condSpot || flankSpot;
+            if (chosen) {
+              playBloodCard(i, pu, chosen);
+              cardsPlayed++;
+              phased = true;
+              await wait(380);
+              break;
+            }
+          }
+          if (phased) continue;
+        }
       }
     }
 
@@ -6374,8 +6403,8 @@
         if (stranded) {
           const nearest = foes.reduce((b, f) => dist(stranded.r, stranded.c, f.r, f.c) < dist(stranded.r, stranded.c, b.r, b.c) ? f : b, foes[0]);
           const bestTile = getReachableTiles(stranded).sort((a, b) => {
-            const da = dist(a.r, a.c, nearest.r, nearest.c) + (a.c === stranded.c ? 4 : 0);
-            const db = dist(b.r, b.c, nearest.r, nearest.c) + (b.c === stranded.c ? 4 : 0);
+            const da = dist(a.r, a.c, nearest.r, nearest.c) + (a.c === stranded.c ? 50 : 0);
+            const db = dist(b.r, b.c, nearest.r, nearest.c) + (b.c === stranded.c ? 50 : 0);
             return da - db;
           })[0];
           if (bestTile) {
@@ -6387,11 +6416,11 @@
         }
       }
 
-      // 0b. Warlord Catalyst healing check (Transfuse wounded ally)
-      if (diff === 'hard' && STATE.ap >= 2) {
-        const cat = myUnits.find(u => u.role === 'catalyst' && u.hp > 14);
+      // 0b. Tactical Catalyst healing check (Transfuse wounded ally)
+      if (diff !== 'easy' && STATE.ap >= 2) {
+        const cat = myUnits.find(u => u.role === 'catalyst' && u.hp > 10);
         if (cat) {
-          const hurtAlly = myUnits.filter(a => a.id !== cat.id && a.hp < a.maxHP * 0.6 && dist(cat.r, cat.c, a.r, a.c) <= 3)
+          const hurtAlly = myUnits.filter(a => a.id !== cat.id && a.hp <= a.maxHP - 6 && a.hp < a.maxHP * 0.75 && dist(cat.r, cat.c, a.r, a.c) <= 3)
             .sort((a, b) => a.hp - b.hp)[0];
           if (hurtAlly) {
             STATE.selectedUnitId = cat.id;
@@ -6448,7 +6477,7 @@
         continue;
       }
 
-      // 2. Move toward enemies / tactical terrain using true walkable BFS distance around Water/Trees/Pillars
+      // 2. Move toward enemies / Brass Conduits / tactical terrain using walkable BFS distance around Water/Trees/Pillars
       if (STATE.ap >= 1) {
         const walkDistTo = (sr, sc, tr, tc) => {
           if (sr === tr && sc === tc) return 0;
@@ -6469,6 +6498,14 @@
           }
           return Math.abs(sr - tr) + Math.abs(sc - tc) + 8;
         };
+        const openConduits = [];
+        if (STATE.winMode === 'conduit') {
+          for (let cr = 0; cr < ROWS; cr++) {
+            for (let cc = 0; cc < COLS; cc++) {
+              if (STATE.grid[cr][cc] === 'conduit' && !unitAt(cr, cc)) openConduits.push([cr, cc]);
+            }
+          }
+        }
         const enemyTitans = foes.filter(f => f.maxHP >= 80);
         let bestMove = null;
         for (const u of myUnits) {
@@ -6477,6 +6514,9 @@
           if (!tiles.length) continue;
           const nearest = foes.reduce((b, f) => walkDistTo(u.r, u.c, f.r, f.c) < walkDistTo(u.r, u.c, b.r, b.c) ? f : b, foes[0]);
           const curWalkD = walkDistTo(u.r, u.c, nearest.r, nearest.c);
+          const curCondD = (STATE.winMode === 'conduit' && STATE.grid[u.r][u.c] !== 'conduit' && openConduits.length)
+            ? Math.min(...openConduits.map(([cr, cc]) => walkDistTo(u.r, u.c, cr, cc)))
+            : 0;
           const st = computeUnitStats(u);
           const atSpawnEdge = (aiOwner === 2 && u.c >= COLS - 1) || (aiOwner === 1 && u.c <= 0);
           for (const tile of tiles) {
@@ -6489,8 +6529,12 @@
             }
             if (u.prevR === tile.r && u.prevC === tile.c) score -= 24;
             if (STATE.winMode === 'conduit') {
-              if (STATE.grid[tile.r][tile.c] === 'conduit') score += (diff === 'hard' ? 44 : (diff === 'standard' ? 32 : 16));
-              else if (STATE.grid[u.r][u.c] === 'conduit') score -= (diff === 'hard' ? 28 : 18);
+              if (STATE.grid[tile.r][tile.c] === 'conduit') score += (diff === 'hard' ? 48 : (diff === 'standard' ? 34 : 18));
+              else if (STATE.grid[u.r][u.c] === 'conduit') score -= (diff === 'hard' ? 32 : 20);
+              else if (openConduits.length) {
+                const nextCondD = Math.min(...openConduits.map(([cr, cc]) => walkDistTo(tile.r, tile.c, cr, cc)));
+                score += (curCondD - nextCondD) * (diff === 'hard' ? 12 : (diff === 'standard' ? 9 : 5));
+              }
             }
             if (STATE.grid[tile.r][tile.c] === 'rift') score -= 22;
             if (diff !== 'easy') {
