@@ -6448,25 +6448,46 @@
         continue;
       }
 
-      // 2. Move toward enemies / tactical terrain (ensuring all units advance & sidestep water/trees)
+      // 2. Move toward enemies / tactical terrain using true walkable BFS distance around Water/Trees/Pillars
       if (STATE.ap >= 1) {
+        const walkDistTo = (sr, sc, tr, tc) => {
+          if (sr === tr && sc === tc) return 0;
+          const seen = new Uint8Array(ROWS * COLS);
+          const q = [[sr, sc, 0]];
+          seen[sr * COLS + sc] = 1;
+          while (q.length) {
+            const [cr, cc, d] = q.shift();
+            for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+              const nr = cr + dr, nc = cc + dc;
+              if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+              if (nr === tr && nc === tc) return d + 1;
+              const idx = nr * COLS + nc;
+              if (seen[idx] || isImpassable(STATE.grid[nr][nc])) continue;
+              seen[idx] = 1;
+              q.push([nr, nc, d + 1]);
+            }
+          }
+          return Math.abs(sr - tr) + Math.abs(sc - tc) + 8;
+        };
         const enemyTitans = foes.filter(f => f.maxHP >= 80);
         let bestMove = null;
         for (const u of myUnits) {
           if (!canUnitMove(u)) continue;
           const tiles = getReachableTiles(u);
           if (!tiles.length) continue;
-          const nearest = foes.reduce((b, f) => dist(u.r, u.c, f.r, f.c) < dist(u.r, u.c, b.r, b.c) ? f : b, foes[0]);
-          const curD = dist(u.r, u.c, nearest.r, nearest.c);
+          const nearest = foes.reduce((b, f) => walkDistTo(u.r, u.c, f.r, f.c) < walkDistTo(u.r, u.c, b.r, b.c) ? f : b, foes[0]);
+          const curWalkD = walkDistTo(u.r, u.c, nearest.r, nearest.c);
           const st = computeUnitStats(u);
           const atSpawnEdge = (aiOwner === 2 && u.c >= COLS - 1) || (aiOwner === 1 && u.c <= 0);
           for (const tile of tiles) {
-            const nd = dist(tile.r, tile.c, nearest.r, nearest.c);
-            const colGain = Math.abs(u.c - nearest.c) - Math.abs(tile.c - nearest.c);
+            const nextWalkD = st.rng > 1 ? dist(tile.r, tile.c, nearest.r, nearest.c) : walkDistTo(tile.r, tile.c, nearest.r, nearest.c);
+            const curRefD = st.rng > 1 ? dist(u.r, u.c, nearest.r, nearest.c) : curWalkD;
             const idealD = st.rng;
-            let score = (curD - nd) * 14 + colGain * 5 + (atSpawnEdge ? 10 : 0) + (diff === 'easy' ? (Math.random() * 8 - 2) : 0);
-            if (nd <= idealD && hasLineOfSight(tile.r, tile.c, nearest.r, nearest.c)) score += (diff === 'hard' ? 38 : 26);
-            if (u.prevR === tile.r && u.prevC === tile.c) score -= 20;
+            let score = (curRefD - nextWalkD) * 15 + (atSpawnEdge ? 10 : 0) + (diff === 'easy' ? (Math.random() * 6 - 2) : 0);
+            if (dist(tile.r, tile.c, nearest.r, nearest.c) <= idealD && hasLineOfSight(tile.r, tile.c, nearest.r, nearest.c)) {
+              score += (diff === 'hard' ? 38 : 26);
+            }
+            if (u.prevR === tile.r && u.prevC === tile.c) score -= 24;
             if (STATE.winMode === 'conduit') {
               if (STATE.grid[tile.r][tile.c] === 'conduit') score += (diff === 'hard' ? 44 : (diff === 'standard' ? 32 : 16));
               else if (STATE.grid[u.r][u.c] === 'conduit') score -= (diff === 'hard' ? 28 : 18);
@@ -6477,7 +6498,6 @@
               if (STATE.grid[tile.r][tile.c] === 'brush') score += (diff === 'hard' ? 12 : 6);
               const mHere = mineAt(tile.r, tile.c);
               if (mHere && mHere.owner !== aiOwner) score -= (diff === 'hard' ? 38 : 28);
-              // Spread out when facing an enemy Titan so Cleave cannot splash multiple units
               if (myUnits.length > 1 && enemyTitans.some(et => dist(tile.r, tile.c, et.r, et.c) <= 4)) {
                 const adjAllies = myUnits.filter(a => a.id !== u.id && dist(tile.r, tile.c, a.r, a.c) === 1).length;
                 score -= adjAllies * 18;
@@ -6488,7 +6508,7 @@
             }
           }
         }
-        if (bestMove && bestMove.score > -18) {
+        if (bestMove && bestMove.score > -6) {
           STATE.selectedUnitId = bestMove.u.id;
           executeMove(bestMove.u, bestMove.tile.r, bestMove.tile.c);
           await wait(380);
