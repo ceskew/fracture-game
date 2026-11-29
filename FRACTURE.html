@@ -1196,6 +1196,64 @@
     white-space: nowrap;
     flex-shrink: 0;
   }
+  .replay-stepper-bar {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 22;
+    display: none;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    border-radius: 10px;
+    background: rgba(12, 16, 24, 0.94);
+    border: 1px solid rgba(212, 163, 89, 0.65);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    max-width: calc(100% - 14px);
+  }
+  .replay-stepper-bar.visible { display: flex; }
+  .replay-stepper-bar button {
+    padding: 4px 8px;
+    font-size: 10.5px;
+    font-family: var(--font-mono);
+    border-radius: 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .replay-step-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 112px;
+    max-width: 215px;
+    padding: 0 4px;
+    line-height: 1.2;
+  }
+  .replay-step-title {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--brass);
+    white-space: nowrap;
+  }
+  .replay-step-sub {
+    font-size: 9.5px;
+    color: var(--muted);
+    max-width: 205px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: 640px) {
+    .replay-stepper-bar { gap: 3px; padding: 4px 5px; top: 5px; }
+    .replay-stepper-bar button { padding: 4px 6px; font-size: 9.5px; }
+    .replay-step-meta { min-width: 82px; max-width: 132px; }
+    .replay-step-sub { max-width: 126px; font-size: 9px; }
+    #replayFirstBtn, #replayLastBtn { display: none; }
+  }
   .modal h2 {
     font-size: 22px;
     letter-spacing: 0.08em;
@@ -1928,6 +1986,18 @@
           <button type="button" id="camPieceStyleBtn" title="Switch Sculpted 3D Miniatures vs Upright HD-2D Standees">STYLE: 3D MINI</button>
           <button type="button" id="camFastAnimBtn" title="Toggle Cinematic vs Instant Choreography">PACE: CINEMATIC</button>
           <button type="button" id="camResetBtn" title="Reset Camera [R]">RESET<span class="kbd-hint"> [R]</span></button>
+        </div>
+        <div class="replay-stepper-bar" id="replayStepperBar" role="region" aria-label="Post-Match Replay Stepper">
+          <button type="button" id="replayFirstBtn" title="Jump to Initial Deployment">⏮</button>
+          <button type="button" id="replayPrevBtn" title="Previous Turn Step [ or ←">◀ PREV</button>
+          <div class="replay-step-meta">
+            <div class="replay-step-title" id="replayStepTitle">FINAL BOARD</div>
+            <div class="replay-step-sub" id="replayStepSub">Match conclusion</div>
+          </div>
+          <button type="button" id="replayPlayBtn" title="Auto-Play Turn Replay">▶</button>
+          <button type="button" id="replayNextBtn" title="Next Turn Step ] or →">NEXT ▶</button>
+          <button type="button" id="replayLastBtn" title="Jump to Final Board">⏭</button>
+          <button type="button" id="replayOpenRecapBtn" style="border-color:rgba(212,163,89,0.55); color:var(--brass);" title="Open Victory Recap Modal">📊</button>
         </div>
         <div class="board-banner" id="boardBanner"></div>
         <div class="cutin-banner" id="cutinBanner" aria-live="polite"></div>
@@ -3129,6 +3199,8 @@
     tutorialStep: null,
     battleEvents: [],
     turnSnapshots: [],
+    replayIndex: null,
+    replayTimer: null,
     lastVictoryModal: null,
     gameOver: false,
     aiBusy: false
@@ -3151,8 +3223,10 @@
     document.getElementById('battleHud').style.display = name === 'battle' ? 'flex' : 'none';
     document.getElementById('newMatchBtn').style.display = name === 'lobby' ? 'none' : 'inline-block';
     if (name !== 'battle') {
+      stopReplayAutoPlay();
       const rBtn = document.getElementById('reopenRecapBtn');
       if (rBtn) rBtn.style.display = 'none';
+      document.getElementById('replayStepperBar')?.classList.remove('visible');
     }
     if (name === 'battle') {
       resizeCanvas();
@@ -4335,7 +4409,7 @@
     resetTurnTimer();
 
     resetBattleRecap();
-    recordTurnSnapshot('Start', 0);
+    recordTurnSnapshot('Start', 0, 0, 'Initial Deployment');
     const firstName = getPlayerName(STATE.firstPlayer);
     document.getElementById('logList').innerHTML = '';
     addLog(`Arena: ${mapDef.name} (${nPlayers} Commanders) — Agreed Pool: ${STATE.poolHP} HP each.`, 'sys');
@@ -4444,7 +4518,7 @@
     };
 
     resetBattleRecap();
-    recordTurnSnapshot('Start', 0);
+    recordTurnSnapshot('Start', 0, 0, 'Initial Deployment');
     document.getElementById('logList').innerHTML = '';
     addLog('1-TURN INTERACTIVE TUTORIAL: Follow the top gold banner to feel the core loop!', 'sys');
     showScreen('battle');
@@ -5791,7 +5865,7 @@
       }
     }
 
-    recordTurnSnapshot(`T${STATE.turn}`, STATE.turn);
+    recordTurnSnapshot(`T${STATE.turn} · P${STATE.activePlayer}`, STATE.turn, STATE.activePlayer);
     const nPlayers = STATE.playerCount || 2;
     let next = STATE.activePlayer;
     let wrapped = false;
@@ -6076,7 +6150,8 @@
     if (newMedals.length > 0) Sound.medal();
     else if (!STATE.isSpectator && winner === localSeat) Sound.victory();
 
-    recordTurnSnapshot('End', STATE.turn);
+    recordTurnSnapshot('End', STATE.turn, winner, 'Match Conclusion');
+    initPostMatchReplayStepper();
     const recapBtnEl = document.getElementById('reopenRecapBtn');
     if (recapBtnEl && screens.battle.classList.contains('active')) recapBtnEl.style.display = 'inline-block';
     renderLeaderboard();
@@ -6135,15 +6210,17 @@
     const modalBtns = STATE.isSpectator
       ? [
           copyBtnDef,
-          { label: '👁 Board', primary: false, onClick: () => hideModal() },
-          { label: 'Stay for Rematch', primary: true, onClick: () => hideModal() },
-          { label: 'Lobby', primary: false, onClick: () => { hideModal(); leaveToLobby(true); } }
+          { label: '🎬 Replay Board', primary: false, onClick: () => hideModal() },
+          { label: 'Stay for Rematch', primary: true, onClick: () => { stopReplayAutoPlay(); hideModal(); } },
+          { label: 'Lobby', primary: false, onClick: () => { stopReplayAutoPlay(); hideModal(); leaveToLobby(true); } }
         ]
       : [
           copyBtnDef,
           {
             label: 'Rematch (Forge)', primary: !dailyShareText,
             onClick: () => {
+              stopReplayAutoPlay();
+              if (STATE.turnSnapshots?.length) jumpBoardReplay(STATE.turnSnapshots.length - 1);
               hideModal();
               if (STATE.mode === 'online' && STATE.roomCode) {
                 NetworkAdapter.requestRematch(STATE.roomCode);
@@ -6152,8 +6229,8 @@
               }
             }
           },
-          { label: '👁 Board', primary: false, onClick: () => hideModal() },
-          { label: 'Lobby', primary: false, onClick: () => { hideModal(); leaveToLobby(true); } }
+          { label: '🎬 Replay Board', primary: false, onClick: () => hideModal() },
+          { label: 'Lobby', primary: false, onClick: () => { stopReplayAutoPlay(); hideModal(); leaveToLobby(true); } }
         ];
 
     const reasonLead = winReason === 'conduit'
@@ -10118,17 +10195,31 @@
   }
 
   /* BATTLE RECAP & HIGHLIGHT TELEMETRY */
+  function stopReplayAutoPlay() {
+    if (STATE.replayTimer) {
+      clearInterval(STATE.replayTimer);
+      STATE.replayTimer = null;
+    }
+    if (typeof document !== 'undefined') {
+      const pb = document.getElementById('replayPlayBtn');
+      if (pb) pb.textContent = '▶';
+    }
+  }
+
   function resetBattleRecap() {
+    stopReplayAutoPlay();
     STATE.battleEvents = [];
     STATE.turnSnapshots = [];
+    STATE.replayIndex = null;
     STATE.lastVictoryModal = null;
     if (typeof document !== 'undefined') {
       const rBtn = document.getElementById('reopenRecapBtn');
       if (rBtn) rBtn.style.display = 'none';
+      document.getElementById('replayStepperBar')?.classList.remove('visible');
     }
   }
 
-  function recordTurnSnapshot(label, turnNum) {
+  function recordTurnSnapshot(label, turnNum, actorOwner = 0, noteOverride = '') {
     if (!Array.isArray(STATE.turnSnapshots)) STATE.turnSnapshots = [];
     const nPlayers = STATE.playerCount || 2;
     const hp = {};
@@ -10138,10 +10229,157 @@
       hp[o] = living.reduce((s, u) => s + Math.max(0, u.hp), 0);
       units[o] = living.length;
     }
+    const prevEvCount = STATE.turnSnapshots.length
+      ? (STATE.turnSnapshots[STATE.turnSnapshots.length - 1].evCursor || 0)
+      : 0;
+    const allEvs = STATE.battleEvents || [];
+    const sliceEvs = allEvs.slice(prevEvCount);
+    const topEv = sliceEvs.find(e => e.tag === 'KO') || sliceEvs.find(e => e.tag === 'CRIT') || sliceEvs.find(e => e.isHighlight) || sliceEvs[sliceEvs.length - 1] || null;
+    const summary = noteOverride || (topEv ? `${topEv.icon} ${topEv.text}` : (actorOwner > 0 ? `${shortCommanderLabel(actorOwner, 10)} ended turn` : 'Arena snapshot'));
+    const unitStates = (STATE.units || []).map(u => ({
+      id: u.id,
+      r: u.r,
+      c: u.c,
+      hp: u.hp,
+      maxHP: u.maxHP,
+      shield: u.shield || 0,
+      surgeBonus: u.surgeBonus || 0,
+      alive: Boolean(u.alive),
+      facingYaw: u.facingYaw || 0,
+      dmgDealt: u.dmgDealt || 0
+    }));
+    const minesCopy = (STATE.mines || []).map(m => ({ r: m.r, c: m.c, owner: m.owner, planterId: m.planterId }));
+    const cpCopy = { ...(STATE.controlPoints || {}) };
+    const gridCopy = (STATE.suddenDeath && Array.isArray(STATE.grid)) ? STATE.grid.map(row => [...row]) : null;
     const existingIdx = STATE.turnSnapshots.findIndex(s => s.label === label);
-    const entry = { label, turn: turnNum, hp, units };
+    const entry = {
+      label,
+      turn: turnNum,
+      actorOwner,
+      hp,
+      units,
+      unitStates,
+      mines: minesCopy,
+      controlPoints: cpCopy,
+      grid: gridCopy,
+      summary,
+      evCursor: allEvs.length
+    };
     if (existingIdx >= 0) STATE.turnSnapshots[existingIdx] = entry;
     else STATE.turnSnapshots.push(entry);
+  }
+
+  function syncReplayStepperUI() {
+    if (typeof document === 'undefined') return;
+    const bar = document.getElementById('replayStepperBar');
+    if (!bar) return;
+    const snaps = STATE.turnSnapshots || [];
+    if (!STATE.gameOver || snaps.length < 2) {
+      bar.classList.remove('visible');
+      return;
+    }
+    bar.classList.add('visible');
+    const idx = Math.max(0, Math.min(snaps.length - 1, STATE.replayIndex ?? (snaps.length - 1)));
+    const cur = snaps[idx];
+    const titleEl = document.getElementById('replayStepTitle');
+    const subEl = document.getElementById('replayStepSub');
+    const firstBtn = document.getElementById('replayFirstBtn');
+    const prevBtn = document.getElementById('replayPrevBtn');
+    const nextBtn = document.getElementById('replayNextBtn');
+    const lastBtn = document.getElementById('replayLastBtn');
+    const playBtn = document.getElementById('replayPlayBtn');
+    const prettyLbl = cur.label === 'Start'
+      ? 'START DEPLOY'
+      : (cur.label === 'End' ? `FINAL (T${cur.turn})` : cur.label.replace(/P([1-4])/, (_, n) => shortCommanderLabel(Number(n), 8).toUpperCase()));
+    if (titleEl) titleEl.textContent = `${idx + 1}/${snaps.length} · ${prettyLbl}`;
+    if (subEl) subEl.textContent = cur.summary || 'Board state';
+    if (firstBtn) firstBtn.disabled = idx <= 0;
+    if (prevBtn) prevBtn.disabled = idx <= 0;
+    if (nextBtn) nextBtn.disabled = idx >= snaps.length - 1;
+    if (lastBtn) lastBtn.disabled = idx >= snaps.length - 1;
+    if (playBtn) playBtn.textContent = STATE.replayTimer ? '⏸' : '▶';
+  }
+
+  function applyReplaySnapshot(idx) {
+    const snaps = STATE.turnSnapshots || [];
+    if (!snaps.length) return;
+    const clamped = Math.max(0, Math.min(snaps.length - 1, idx));
+    STATE.replayIndex = clamped;
+    const snap = snaps[clamped];
+    if (Array.isArray(snap.unitStates)) {
+      snap.unitStates.forEach(su => {
+        const u = (STATE.units || []).find(x => x.id === su.id);
+        if (!u) return;
+        const revived = !u.alive && su.alive;
+        u.r = su.r;
+        u.c = su.c;
+        u.hp = su.hp;
+        u.shield = su.shield || 0;
+        u.surgeBonus = su.surgeBonus || 0;
+        u.alive = Boolean(su.alive);
+        u.facingYaw = su.facingYaw || 0;
+        u.strideQueue = [];
+        u.strideHop = 0;
+        if (revived || typeof u.drawX !== 'number') {
+          u.drawX = su.c;
+          u.drawY = su.r;
+        }
+      });
+    }
+    if (Array.isArray(snap.mines)) {
+      STATE.mines = snap.mines.map(m => ({ ...m }));
+    }
+    if (snap.controlPoints) {
+      STATE.controlPoints = { ...snap.controlPoints };
+    }
+    if (Array.isArray(snap.grid)) {
+      STATE.grid = snap.grid.map(row => [...row]);
+    }
+    syncReplayStepperUI();
+    renderBattleUI();
+  }
+
+  function jumpBoardReplay(idx) {
+    stopReplayAutoPlay();
+    applyReplaySnapshot(idx);
+  }
+
+  function stepBoardReplay(delta) {
+    const snaps = STATE.turnSnapshots || [];
+    if (!snaps.length) return;
+    const cur = STATE.replayIndex ?? (snaps.length - 1);
+    applyReplaySnapshot(cur + delta);
+  }
+
+  function toggleReplayAutoPlay() {
+    const snaps = STATE.turnSnapshots || [];
+    if (snaps.length < 2) return;
+    if (STATE.replayTimer) {
+      stopReplayAutoPlay();
+      syncReplayStepperUI();
+      return;
+    }
+    if ((STATE.replayIndex ?? (snaps.length - 1)) >= snaps.length - 1) {
+      applyReplaySnapshot(0);
+    }
+    STATE.replayTimer = setInterval(() => {
+      const cur = STATE.replayIndex ?? 0;
+      if (cur >= snaps.length - 1) {
+        stopReplayAutoPlay();
+        syncReplayStepperUI();
+        return;
+      }
+      Sound.click();
+      applyReplaySnapshot(cur + 1);
+    }, 1050);
+    syncReplayStepperUI();
+  }
+
+  function initPostMatchReplayStepper() {
+    stopReplayAutoPlay();
+    const snaps = STATE.turnSnapshots || [];
+    STATE.replayIndex = Math.max(0, snaps.length - 1);
+    syncReplayStepperUI();
   }
 
   function escapeRecapHtml(s) {
@@ -10364,12 +10602,20 @@
   }
 
   function openSavedVictoryModal() {
+    stopReplayAutoPlay();
     const m = STATE.lastVictoryModal;
     if (!m) return;
     showModal(m.title, m.subtitle, m.buttons, m.html);
     wireBattleRecapControls();
   }
   /* END BATTLE RECAP & HIGHLIGHT TELEMETRY */
+
+  document.getElementById('replayFirstBtn')?.addEventListener('click', () => { Sound.click(); Haptics.tap(); jumpBoardReplay(0); });
+  document.getElementById('replayPrevBtn')?.addEventListener('click', () => { stopReplayAutoPlay(); Sound.click(); Haptics.tap(); stepBoardReplay(-1); });
+  document.getElementById('replayPlayBtn')?.addEventListener('click', () => { Sound.click(); Haptics.tap(); toggleReplayAutoPlay(); });
+  document.getElementById('replayNextBtn')?.addEventListener('click', () => { stopReplayAutoPlay(); Sound.click(); Haptics.tap(); stepBoardReplay(1); });
+  document.getElementById('replayLastBtn')?.addEventListener('click', () => { Sound.click(); Haptics.tap(); jumpBoardReplay((STATE.turnSnapshots || []).length - 1); });
+  document.getElementById('replayOpenRecapBtn')?.addEventListener('click', () => { Sound.click(); Haptics.tap(); openSavedVictoryModal(); });
 
   function addLog(text, cls = 'sys') {
     recordBattleLogEvent(text, cls);
@@ -10537,6 +10783,20 @@
       return;
     }
     if (!screens.battle.classList.contains('active')) return;
+    if (STATE.gameOver && !document.getElementById('modalOverlay')?.classList.contains('active') && (e.code === 'BracketLeft' || e.code === 'ArrowLeft')) {
+      e.preventDefault();
+      stopReplayAutoPlay();
+      Sound.click();
+      stepBoardReplay(-1);
+      return;
+    }
+    if (STATE.gameOver && !document.getElementById('modalOverlay')?.classList.contains('active') && (e.code === 'BracketRight' || e.code === 'ArrowRight')) {
+      e.preventDefault();
+      stopReplayAutoPlay();
+      Sound.click();
+      stepBoardReplay(1);
+      return;
+    }
     if (e.code === 'KeyV') {
       Sound.click();
       toggleView3d();
