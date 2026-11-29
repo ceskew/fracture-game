@@ -1278,8 +1278,24 @@
     .forge-header { padding: 8px 12px; }
     .unit-forge-card { padding: 10px 12px; gap: 7px; }
   }
-  @media (max-width: 1140px) and (min-width: 921px) {
-    .brand-sub, .kbd-hint { display: none; }
+  .cmd-quick-cast {
+    padding: 2px 7px !important;
+    font-size: 9.5px !important;
+    font-family: var(--font-mono);
+    border-radius: 5px;
+    background: rgba(212, 163, 89, 0.2);
+    border: 1px solid var(--brass);
+    color: #fde68a;
+    flex-shrink: 0;
+  }
+  .cmd-quick-cast:hover:not(:disabled) {
+    background: var(--brass);
+    color: #0c0e13;
+  }
+  @media (max-width: 1540px) and (min-width: 921px) {
+    .brand-sub, .hud-center .kbd-hint { display: none; }
+    .hud-center { gap: 5px; }
+    .hud-center button, .topbar-actions button { padding: 5px 8px; font-size: 11.5px; }
   }
 
   /* NATIVE SINGLE-SCREEN CELL PHONE & SMALL-SCREEN SHELL (<=920px) */
@@ -1302,7 +1318,7 @@
     }
     .hud-center::-webkit-scrollbar { display: none; }
     .hud-center button, .topbar-actions button { padding: 5px 8px; font-size: 11px; }
-    .turn-pill { padding: 4px 8px; font-size: 10.5px; gap: 5px; max-width: 168px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .turn-pill { padding: 4px 8px; font-size: 10.5px; gap: 5px; max-width: 64vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ap-pip { width: 11px; height: 11px; }
 
     #lobbyScreen { align-items: flex-start; padding: 10px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -3015,14 +3031,22 @@
   }
 
   let rollToastTimer = null;
+  let rollToastIsError = false;
   function showRollToast(html, borderColor = 'var(--brass)') {
     const el = document.getElementById('rollToast');
     if (!el) return;
+    rollToastIsError = borderColor === 'var(--warn)';
     el.innerHTML = html;
     el.style.borderColor = borderColor;
     el.classList.add('visible');
     clearTimeout(rollToastTimer);
-    rollToastTimer = setTimeout(() => el.classList.remove('visible'), 3600);
+    rollToastTimer = setTimeout(() => { rollToastIsError = false; el.classList.remove('visible'); }, 3600);
+  }
+  function clearErrorToast() {
+    if (!rollToastIsError) return;
+    rollToastIsError = false;
+    clearTimeout(rollToastTimer);
+    document.getElementById('rollToast')?.classList.remove('visible');
   }
 
   const PIP_LAYOUTS = {
@@ -3812,13 +3836,22 @@
      ============================================================================ */
   function applySplitPreset(count, owner = STATE.forgeOwner) {
     const pool = STATE.poolHP;
-    const rolesCycle = count === 1 ? ['vanguard'] :
-      count === 2 ? ['vanguard', 'arcanist'] :
-      count === 3 ? ['vanguard', 'striker', 'arcanist'] :
-      ['vanguard', 'striker', 'arcanist', 'saboteur', 'catalyst'];
-    const weights = count === 3 ? [0.45, 0.35, 0.20] : Array(count).fill(1 / count);
+    const isAiRival = STATE.mode === 'ai' && owner >= 2;
+    const rolesCycle = isAiRival
+      ? (count === 1 ? ['vanguard'] :
+         count === 2 ? ['striker', 'saboteur'] :
+         count === 3 ? ['vanguard', 'saboteur', 'arcanist'] :
+         ['striker', 'vanguard', 'saboteur', 'catalyst', 'arcanist'])
+      : (count === 1 ? ['vanguard'] :
+         count === 2 ? ['vanguard', 'arcanist'] :
+         count === 3 ? ['vanguard', 'striker', 'arcanist'] :
+         ['vanguard', 'striker', 'arcanist', 'saboteur', 'catalyst']);
+    const weights = count === 3
+      ? (isAiRival ? [0.38, 0.34, 0.28] : [0.45, 0.35, 0.20])
+      : (count === 2 && isAiRival ? [0.55, 0.45] : Array(count).fill(1 / count));
     let remaining = pool;
     const list = [];
+    const callOffset = owner >= 2 ? (5 + owner * 2) : 0;
     for (let i = 0; i < count; i++) {
       let hp = i === count - 1 ? remaining : Math.max(10, Math.round(pool * weights[i]));
       if (i < count - 1 && remaining - hp < (count - 1 - i) * 10) {
@@ -3826,7 +3859,7 @@
       }
       remaining -= hp;
       list.push({
-        name: `${CALLSIGNS[(i + (owner === 2 ? 6 : 0)) % CALLSIGNS.length]}-0${i + 1}`,
+        name: `${CALLSIGNS[(i + callOffset) % CALLSIGNS.length]}-0${i + 1}`,
         role: rolesCycle[i % rolesCycle.length],
         maxHP: hp
       });
@@ -4239,11 +4272,14 @@
       swarm: 'AI: The Hive'
     };
     const diffTag = STATE.aiDifficulty === 'easy' ? ' [Recruit]' : (STATE.aiDifficulty === 'hard' ? ' [Warlord]' : ' [Tactician]');
+    const p1Len = (STATE.forgeDrafts[1] || []).length;
+    const p1Doc = p1Len === 1 ? 'monolith' : p1Len === 2 ? 'twins' : p1Len === 3 ? 'triad' : (p1Len >= 4 ? 'swarm' : '');
     const used = new Set();
     for (let owner = 2; owner <= STATE.playerCount; owner++) {
       let doc = STATE.aiDoctrine;
       if (doc === 'random' || (STATE.playerCount > 2 && owner > 2)) {
-        const avail = allDocs.filter(d => !used.has(d));
+        const nonMirror = allDocs.filter(d => !used.has(d) && d !== p1Doc);
+        const avail = nonMirror.length ? nonMirror : allDocs.filter(d => !used.has(d));
         const pool = avail.length ? avail : allDocs;
         doc = pool[Math.floor(Math.random() * pool.length)];
       }
@@ -4429,7 +4465,9 @@
     );
 
     if (isAIPlayer(STATE.activePlayer) && !STATE.gameOver) {
+      STATE.aiBusy = true;
       STATE.freeDeployActive[STATE.activePlayer] = false;
+      renderBattleUI();
       setTimeout(() => runAITurn(STATE.activePlayer), 600);
     }
   }
@@ -4526,6 +4564,10 @@
 
   async function runTutorialEnemyResponse() {
     STATE.aiBusy = true;
+    STATE.hoverCell = null;
+    clearErrorToast();
+    hideDuelForecast();
+    renderBattleUI();
     const wait = ms => new Promise(res => setTimeout(res, ms));
     await wait(520);
     const talon = STATE.units.find(u => u.id === 3 && u.alive);
@@ -5202,6 +5244,7 @@
   function isMyTurn() {
     if (STATE.gameOver || STATE.aiBusy || STATE.isSpectator) return false;
     if (isAIPlayer(STATE.activePlayer)) return false;
+    if (STATE.mode === 'tutorial' && STATE.activePlayer !== 1) return false;
     if (STATE.mode === 'online') return STATE.activePlayer === STATE.localPlayerNum;
     return true;
   }
@@ -5351,13 +5394,14 @@
     spawnShockwave(unit.r, unit.c, '#f97316', 1.25);
     spawnParticles(unit.r, unit.c, '#f97316', 24, 3.9, false);
     triggerBoardImpact(7.5, 45, '#f97316');
-    applyDamage(unit, 8, 'Proximity Mine', true, planter);
     showRollToast(`<strong style="color:#fb923c;">💥 PROXIMITY MINE DETONATED!</strong><br/>${unit.name}${hadShield ? ' had Shield stripped &amp;' : ''} took -8 piercing HP!`, '#f97316');
     addLog(`PROXIMITY MINE detonates under ${unit.name} (${hadShield ? 'Shield stripped, ' : ''}-8 piercing DMG)!`, `p${mine.owner}`);
+    applyDamage(unit, 8, 'Proximity Mine', true, planter);
     return true;
   }
 
   function executeDeploy(unit, r, c, isRemote = false) {
+    clearErrorToast();
     STATE.pendingAttackTargetId = null;
     unit.r = r; unit.c = c;
     Sound.click();
@@ -5406,6 +5450,7 @@
   }
 
   function executeMove(unit, r, c, isRemote = false) {
+    clearErrorToast();
     STATE.pendingAttackTargetId = null;
     STATE.freeDeployActive[unit.owner] = false;
     const rawPath = getMovePath(unit, r, c);
@@ -5445,9 +5490,9 @@
           STATE.lastMove = null; // cannot undo after springing a secret trap
           Sound.hit();
           spawnBeam(triggeredBy.r, triggeredBy.c, unit.r, unit.c, '#facc15');
-          applyDamage(unit, 6, 'Ambush Trap', true, triggeredBy);
           showRollToast(`<strong style="color:#facc15;">🪤 TRAP TRIGGERED: AMBUSH!</strong><br/>${unit.name} walked into range and took -6 piercing HP!`, '#facc15');
           addLog(`TRAP TRIGGERED: Ambush hits ${unit.name} for 6 piercing DMG!`, `p${opp}`);
+          applyDamage(unit, 6, 'Ambush Trap', true, triggeredBy);
         }
       }
     }
@@ -5462,6 +5507,8 @@
   }
 
   function executeAttack(attacker, target, bonusDmg = 0, forcePierce = false, label = 'attacks', isRemote = false, forcedRoll = null) {
+    clearErrorToast();
+    STATE.hoverCell = null;
     STATE.pendingAttackTargetId = null;
     STATE.freeDeployActive[attacker.owner] = false;
     STATE.lastMove = null;
@@ -5571,6 +5618,9 @@
       `${target.name}: <strong>${mathStr}</strong> (${target.hp}/${target.maxHP} left)${momentumNote}`,
       deflected ? '#facc15' : roll.color
     );
+    if (deflected) {
+      addLog(`TRAP TRIGGERED: Deflect halves ${attacker.name}'s strike & reflects 4 piercing DMG!`, `p${target.owner}`);
+    }
     addLog(`[2d6=${roll.sum} ${roll.label}] ${attacker.name} ${label} ${target.name}: ${mathStr} (${target.hp}/${target.maxHP} left).`, `p${attacker.owner}`);
     if (!target.alive) {
       addLog(`${target.name} is eliminated!`, `p${attacker.owner}`);
@@ -5615,6 +5665,8 @@
       if (!target || typeof target.r !== 'number' || typeof target.c !== 'number') return;
       if (isImpassable(STATE.grid[target.r]?.[target.c]) || unitAt(target.r, target.c) || mineAt(target.r, target.c) || dist(unit.r, unit.c, target.r, target.c) > 3) return;
     }
+    clearErrorToast();
+    STATE.hoverCell = null;
     STATE.pendingAttackTargetId = null;
     STATE.freeDeployActive[unit.owner] = false;
     STATE.lastMove = null;
@@ -5700,6 +5752,7 @@
     const hand = STATE.hands[STATE.activePlayer];
     const card = hand[cardIdx];
     if (!card || !payer || payer.hp <= card.cost) return false;
+    clearErrorToast();
     STATE.pendingAttackTargetId = null;
     STATE.freeDeployActive[payer.owner] = false;
     STATE.lastMove = null;
@@ -5714,8 +5767,7 @@
     if (card.target === 'trap') {
       STATE.traps[payer.owner].push({ id: card.id, name: card.name });
       spawnShockwave(payer.r, payer.c, '#d4a359', 0.85);
-      const isSecret = (STATE.mode === 'online' && payer.owner !== STATE.localPlayerNum) || (STATE.mode === 'ai' && payer.owner === 2);
-      addLog(`${payer.name} pays ${card.cost} HP to arm a face-down SECRET TRAP${isSecret ? '.' : ` (${card.name}).`}`, `p${payer.owner}`);
+      addLog(`${payer.name} pays ${card.cost} HP to arm a face-down SECRET TRAP.`, `p${payer.owner}`);
     } else if (card.id === 'phase' && targetObj) {
       payer.r = targetObj.r; payer.c = targetObj.c;
       addLog(`${payer.name} pays ${card.cost} HP for Phase Step to (${payer.c + 1},${payer.r + 1}).`, `p${payer.owner}`);
@@ -5736,11 +5788,11 @@
       addLog(`${payer.name} pays ${card.cost} HP for Overdrive (+2 AP).`, `p${payer.owner}`);
     } else if (card.id === 'siphon' && targetObj) {
       spawnBeam(payer.r, payer.c, targetObj.r, targetObj.c, '#a855f7');
-      applyDamage(targetObj, 6, `${payer.name}'s Siphon Bolt`, true, payer);
       const healed = Math.min(payer.maxHP - payer.hp, 3);
       payer.hp += healed;
       if (healed > 0) spawnFloat(payer.r, payer.c, `+${healed} HP`, '#10b981');
       addLog(`${payer.name} casts Siphon Bolt on ${targetObj.name} (-6 HP, +${healed} self).`, `p${payer.owner}`);
+      applyDamage(targetObj, 6, `${payer.name}'s Siphon Bolt`, true, payer);
     } else if (card.id === 'sever' && targetObj) {
       spawnBeam(payer.r, payer.c, targetObj.r, targetObj.c, '#f59e0b');
       targetObj.shield = 0;
@@ -5749,15 +5801,17 @@
       const nr = targetObj.r + dr, nc = targetObj.c + dc;
       let extra = '';
       let movedOntoTile = false;
+      let slamDmg = false;
+      let riftDmg = false;
       if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
         if (isImpassable(STATE.grid[nr][nc]) || unitAt(nr, nc)) {
-          applyDamage(targetObj, 5, 'Wall Impact', true, payer);
+          slamDmg = true;
           extra = ' (+5 slam DMG)';
         } else {
           targetObj.r = nr; targetObj.c = nc;
           movedOntoTile = true;
           if (STATE.grid[nr][nc] === 'rift') {
-            applyDamage(targetObj, 5, 'Rift Knockback', true, payer);
+            riftDmg = true;
             extra = ' (+5 Rift DMG)';
           }
         }
@@ -5765,12 +5819,14 @@
         extra = ' (knockback blocked at arena edge)';
       }
       addLog(`${payer.name} casts Sever & Push on ${targetObj.name}${extra}.`, `p${payer.owner}`);
+      if (slamDmg) applyDamage(targetObj, 5, 'Wall Impact', true, payer);
+      if (riftDmg && targetObj.alive) applyDamage(targetObj, 5, 'Rift Knockback', true, payer);
       if (movedOntoTile && targetObj.alive) checkMineTrigger(targetObj);
     }
 
-    if (!isRemote) {
+    if (!isRemote && !isAIPlayer(payer.owner)) {
       const toastSummary = card.target === 'trap'
-        ? `<strong style="color:#d4a359;">🪤 SECRET TRAP ARMED (0 AP)</strong><br/>${payer.name} paid ${card.cost} HP (${payer.hp}/${payer.maxHP} left) — hidden until rival triggers it!`
+        ? `<strong style="color:#d4a359;">🪤 ARMED ${card.name.toUpperCase()} (0 AP)</strong><br/>${payer.name} paid ${card.cost} HP (${payer.hp}/${payer.maxHP} left) — trap name hidden from rival log!`
         : `<strong style="color:#fda4af;">🩸 ${card.name.toUpperCase()} PLAYED (0 AP)</strong><br/>${payer.name} paid ${card.cost} HP (${payer.hp}/${payer.maxHP} left)${targetObj && targetObj.name ? ` → hit ${targetObj.name}` : ''}!`;
       showRollToast(toastSummary, card.target === 'trap' ? '#d4a359' : '#f43f5e');
     }
@@ -5827,12 +5883,16 @@
 
   function endTurn(isRemote = false) {
     if (STATE.gameOver) return;
+    STATE.hoverCell = null;
     STATE.pendingAttackTargetId = null;
     STATE.lastMove = null;
     STATE.freeDeployActive[STATE.activePlayer] = false;
+    if (STATE.mode === 'tutorial' && STATE.tutorialStep === 4) STATE.tutorialStep = 5;
+    rollToastIsError = false;
     clearTimeout(rollToastTimer);
     document.getElementById('rollToast')?.classList.remove('visible');
     document.getElementById('hoverTooltip')?.classList.remove('visible');
+    hideDuelForecast();
     hideDiceTray();
     STATE.units.filter(u => u.alive && u.owner === STATE.activePlayer && STATE.grid[u.r][u.c] === 'rift')
       .forEach(u => {
@@ -6250,6 +6310,10 @@
      ============================================================================ */
   async function runAITurn(aiOwner = 2) {
     STATE.aiBusy = true;
+    STATE.hoverCell = null;
+    clearErrorToast();
+    hideDuelForecast();
+    renderBattleUI();
     const diff = STATE.aiDifficulty || 'standard';
     const wait = ms => new Promise(res => setTimeout(res, ms));
     await wait(420);
@@ -6297,7 +6361,7 @@
     let safety = 0;
     let tauntedThisTurn = false;
     let laidMineThisTurn = false;
-    const maxActions = diff === 'easy' ? 2 : 10;
+    const maxActions = 10;
     while (STATE.ap > 0 && !STATE.gameOver && safety < maxActions) {
       safety++;
       const myUnits = aiUnits();
@@ -6326,8 +6390,8 @@
         const targets = getAttackableTargets(u);
         for (const t of targets) {
           const prev = previewAttackDamage(u, t);
-          const jitter = diff === 'easy' ? (Math.random() * 80 - 40) : 0;
-          let score = (prev.lethal ? (diff === 'easy' ? 40 : 220) : 0) + prev.hpDmg * 3 + (100 - t.hp) + jitter;
+          const jitter = diff === 'easy' ? (Math.random() * 50 - 25) : 0;
+          let score = (prev.lethal ? (diff === 'easy' ? 75 : 220) : 0) + prev.hpDmg * 3 + (100 - t.hp) + jitter;
           let useSpecial = false;
           if (diff === 'hard' && u.role === 'striker' && t.hp < t.maxHP && dist(u.r, u.c, t.r, t.c) === 1) {
             score += 35; useSpecial = true;
@@ -6365,7 +6429,7 @@
         continue;
       }
 
-      // 2. Move toward enemies / tactical terrain (with Cleave avoidance & anti-oscillation)
+      // 2. Move toward enemies / tactical terrain (ensuring all units advance & sidestep water/trees)
       if (STATE.ap >= 1) {
         const enemyTitans = foes.filter(f => f.maxHP >= 80);
         let bestMove = null;
@@ -6376,20 +6440,22 @@
           const nearest = foes.reduce((b, f) => dist(u.r, u.c, f.r, f.c) < dist(u.r, u.c, b.r, b.c) ? f : b, foes[0]);
           const curD = dist(u.r, u.c, nearest.r, nearest.c);
           const st = computeUnitStats(u);
+          const atSpawnEdge = (aiOwner === 2 && u.c >= COLS - 1) || (aiOwner === 1 && u.c <= 0);
           for (const tile of tiles) {
             const nd = dist(tile.r, tile.c, nearest.r, nearest.c);
+            const colGain = Math.abs(u.c - nearest.c) - Math.abs(tile.c - nearest.c);
             const idealD = st.rng;
-            let score = (curD - nd) * 14 + (diff === 'easy' ? (Math.random() * 18 - 9) : 0);
+            let score = (curD - nd) * 14 + colGain * 5 + (atSpawnEdge ? 10 : 0) + (diff === 'easy' ? (Math.random() * 8 - 2) : 0);
             if (nd <= idealD && hasLineOfSight(tile.r, tile.c, nearest.r, nearest.c)) score += (diff === 'hard' ? 38 : 26);
             if (u.prevR === tile.r && u.prevC === tile.c) score -= 20;
             if (STATE.winMode === 'conduit') {
               if (STATE.grid[tile.r][tile.c] === 'conduit') score += (diff === 'hard' ? 44 : (diff === 'standard' ? 32 : 16));
               else if (STATE.grid[u.r][u.c] === 'conduit') score -= (diff === 'hard' ? 28 : 18);
             }
+            if (STATE.grid[tile.r][tile.c] === 'rift') score -= 22;
             if (diff !== 'easy') {
               if (STATE.grid[tile.r][tile.c] === 'conduit') score += (diff === 'hard' ? 18 : 10);
               if (STATE.grid[tile.r][tile.c] === 'brush') score += (diff === 'hard' ? 12 : 6);
-              if (STATE.grid[tile.r][tile.c] === 'rift') score -= 22;
               const mHere = mineAt(tile.r, tile.c);
               if (mHere && mHere.owner !== aiOwner) score -= (diff === 'hard' ? 38 : 28);
               // Spread out when facing an enemy Titan so Cleave cannot splash multiple units
@@ -6403,7 +6469,7 @@
             }
           }
         }
-        if (bestMove && bestMove.score > -12) {
+        if (bestMove && bestMove.score > -6) {
           STATE.selectedUnitId = bestMove.u.id;
           executeMove(bestMove.u, bestMove.tile.r, bestMove.tile.c);
           await wait(380);
@@ -6977,21 +7043,21 @@
 
         if (type === 'water') {
           ctx.save();
-          drawRoundRect(x + 2, y + 2, tileSize - 4, tileSize - 4, 5);
-          const wGrad = ctx.createRadialGradient(tcx - 6, tcy - 6, 4, tcx, tcy, tileSize * 0.65);
-          wGrad.addColorStop(0, '#0c4a6e');
-          wGrad.addColorStop(0.65, '#082f49');
-          wGrad.addColorStop(1, '#041626');
+          drawRoundRect(x + 3, y + 3, tileSize - 6, tileSize - 6, 5);
+          const wGrad = ctx.createRadialGradient(tcx - 4, tcy - 4, 3, tcx, tcy, tileSize * 0.62);
+          wGrad.addColorStop(0, '#082640');
+          wGrad.addColorStop(0.65, '#05192d');
+          wGrad.addColorStop(1, '#030d18');
           ctx.fillStyle = wGrad;
           ctx.fill();
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.36)';
-          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
+          ctx.lineWidth = 1.6;
           ctx.stroke();
           for (let w = 0; w < 3; w++) {
-            const wy = y + tileSize * (0.27 + w * 0.22);
+            const wy = y + tileSize * (0.28 + w * 0.22);
             const phase = now * 1.45 + r * 0.8 + c * 1.1 + w * 1.3;
-            const amp = Math.sin(phase) * 3.2;
-            ctx.strokeStyle = w === 1 ? 'rgba(186, 230, 253, 0.55)' : 'rgba(56, 189, 248, 0.42)';
+            const amp = Math.sin(phase) * 3.0;
+            ctx.strokeStyle = w === 1 ? 'rgba(125, 211, 252, 0.34)' : 'rgba(30, 104, 168, 0.32)';
             ctx.lineWidth = w === 1 ? 1.7 : 1.2;
             ctx.beginPath();
             ctx.moveTo(x + 9, wy);
@@ -7154,13 +7220,17 @@
           ctx.lineWidth = 1.3;
           ctx.stroke();
         }
-        if (moveTiles.some(t => t.r === r && t.c === c)) {
+        if (!isImpassable(type) && moveTiles.some(t => t.r === r && t.c === c)) {
           drawRoundRect(x + 3, y + 3, tileSize - 6, tileSize - 6, 4);
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
           ctx.fill();
-          ctx.strokeStyle = 'rgba(125, 211, 252, 0.78)';
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = 'rgba(110, 231, 183, 0.88)';
+          ctx.lineWidth = 1.7;
           ctx.stroke();
+          ctx.fillStyle = 'rgba(110, 231, 183, 0.75)';
+          ctx.beginPath();
+          ctx.arc(tcx, tcy, 2.4, 0, Math.PI * 2);
+          ctx.fill();
         }
         if (cardTiles.some(t => t.r === r && t.c === c)) {
           drawRoundRect(x + 3, y + 3, tileSize - 6, tileSize - 6, 4);
@@ -8084,7 +8154,7 @@
           else if (sel.attacksThisTurn > 0) showRollToast(`<strong style="color:var(--warn);">CANNOT MOVE AFTER ATTACKING</strong><br/>${sel.name} already attacked this turn (use Phase Step to reposition).`, 'var(--warn)');
           else if (sel.movedThisTurn) showRollToast(`<strong style="color:var(--warn);">ALREADY MOVED THIS TURN</strong><br/>${sel.name} used its 1 move this turn (select another unit or attack).`, 'var(--warn)');
           else if (manhattan <= st.mov) showRollToast(`<strong style="color:var(--warn);">PATH BLOCKED</strong><br/>Obstacles or units block the path within ${st.mov} steps (1 AP moves up to MOV tiles around obstacles).`, 'var(--warn)');
-          else showRollToast(`<strong style="color:var(--warn);">OUT OF MOVE RANGE</strong><br/>Select a teal-highlighted tile within ${st.mov} tiles (1 AP moves up to MOV tiles).`, 'var(--warn)');
+          else showRollToast(`<strong style="color:var(--warn);">OUT OF MOVE RANGE</strong><br/>Select an emerald-highlighted tile within ${st.mov} tiles (1 AP moves up to MOV tiles).`, 'var(--warn)');
         }
       } else if (!clickedUnit) {
         showRollToast('<strong style="color:var(--warn);">SELECT YOUR OWN UNIT</strong><br/>Click one of your own fighters to move or attack.', 'var(--warn)');
@@ -8092,6 +8162,7 @@
     }
 
     if (clickedUnit) {
+      clearErrorToast();
       Sound.click();
       STATE.pendingAttackTargetId = null;
       STATE.selectedUnitId = clickedUnit.id;
@@ -8433,17 +8504,17 @@
           tileHitMeshes.push(hitMesh);
 
           if (tile === 'water') {
-            const rim = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 0.96), plinthMat);
-            rim.position.set(x, -0.15, z);
+            const rim = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 0.96), new THREE.MeshStandardMaterial({ color: 0x0b111d, roughness: 0.88 }));
+            rim.position.set(x, -0.16, z);
             mapGroup.add(rim);
             const waterMat = new THREE.MeshStandardMaterial({
-              color: 0x0ea5e9,
-              emissive: 0x0369a1,
-              emissiveIntensity: 0.35,
-              roughness: 0.12,
-              metalness: 0.55,
+              color: 0x073459,
+              emissive: 0x03182e,
+              emissiveIntensity: 0.25,
+              roughness: 0.14,
+              metalness: 0.52,
               transparent: true,
-              opacity: 0.86
+              opacity: 0.90
             });
             const waterMesh = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.10, 0.90), waterMat);
             waterMesh.position.set(x, -0.09, z);
@@ -8938,7 +9009,7 @@
 
       if (myTurn && sel && sel.owner === STATE.activePlayer) {
         if (STATE.actionMode === 'normal') {
-          if (canUnitMove(sel)) getReachableTiles(sel).forEach(t => reachSet.add(`${t.r},${t.c}`));
+          if (canUnitMove(sel)) getReachableTiles(sel).forEach(t => { if (!isImpassable(STATE.grid[t.r]?.[t.c])) reachSet.add(`${t.r},${t.c}`); });
           if (canUnitAttack(sel)) getAttackableTargets(sel).forEach(t => atkSet.add(`${t.r},${t.c}`));
         } else if (STATE.actionMode === 'special' && STATE.ap >= 2) {
           if (sel.role === 'striker' && canUnitAttack(sel)) getAttackableTargets(sel, 1).forEach(t => spSet.add(`${t.r},${t.c}`));
@@ -8960,18 +9031,20 @@
           const ov = tileOverlays[r]?.[c];
           if (!ov) continue;
           const key = `${r},${c}`;
+          const tileType = STATE.grid[r]?.[c];
+          const impassableHere = isImpassable(tileType);
           const isHov = STATE.hoverCell && STATE.hoverCell.r === r && STATE.hoverCell.c === c;
-          const inDz = Boolean(dz && dz[r]?.[c] && !isImpassable(STATE.grid[r][c]));
+          const inDz = Boolean(dz && dz[r]?.[c] && !impassableHere);
           let show = false, fCol = 0x38bdf8, fOp = 0, bCol = 0x38bdf8, bOp = 0;
 
           if (inDz) {
             show = true; fCol = 0xf43f5e; fOp = 0.22; bCol = 0xfda4af; bOp = 0.45;
           }
-          if (deployOwner && isInDeployZone(deployOwner, r, c) && !isImpassable(STATE.grid[r][c]) && !unitAt(r, c)) {
-            show = true; fCol = 0x38bdf8; fOp = 0.16; bCol = 0x7dd3fc; bOp = 0.52;
+          if (deployOwner && isInDeployZone(deployOwner, r, c) && !impassableHere && !unitAt(r, c)) {
+            show = true; fCol = 0xd4a359; fOp = 0.18; bCol = 0xfde047; bOp = 0.56;
           }
-          if (reachSet.has(key)) {
-            show = true; fCol = inDz ? 0xf97316 : 0x14b8a6; fOp = 0.22; bCol = inDz ? 0xfdba74 : 0x5eead4; bOp = 0.78;
+          if (!impassableHere && reachSet.has(key)) {
+            show = true; fCol = inDz ? 0xf97316 : 0x10b981; fOp = 0.25; bCol = inDz ? 0xfdba74 : 0x6ee7b7; bOp = 0.88;
           }
           if (atkSet.has(key)) {
             show = true; fCol = 0xf43f5e; fOp = 0.28 * pulse; bCol = 0xfda4af; bOp = 0.92;
@@ -9741,12 +9814,13 @@
   function renderBattleUI() {
     // Top HUD
     const activeName = getPlayerName(STATE.activePlayer);
+    const isPhoneHud = (typeof window !== 'undefined' ? window.innerWidth : 1200) <= 920;
     const suffix = STATE.isSpectator
-      ? ' (SPECTATING)'
-      : (STATE.mode === 'online' ? (isMyTurn() ? ' (YOUR TURN)' : ' (OPPONENT)') : '');
+      ? (isPhoneHud ? ' · SPEC' : ' (SPECTATING)')
+      : (STATE.mode === 'online' ? (isMyTurn() ? (isPhoneHud ? ' · YOU' : ' (YOUR TURN)') : (isPhoneHud ? ' · FOE' : ' (OPPONENT)')) : '');
     document.getElementById('turnLabel').textContent = (STATE.gameOver && STATE.winnerName)
-      ? `MATCH OVER — ${STATE.winnerName.toUpperCase()} WINS`
-      : `TURN ${STATE.turn} — ${activeName.toUpperCase()}${suffix}`;
+      ? (isPhoneHud ? `WIN: ${shortCommanderLabel(STATE.winnerOwner || 1, 12).toUpperCase()}` : `MATCH OVER — ${STATE.winnerName.toUpperCase()} WINS`)
+      : (isPhoneHud ? `T${STATE.turn} · ${shortCommanderLabel(STATE.activePlayer, 13).toUpperCase()}${suffix}` : `TURN ${STATE.turn} — ${activeName.toUpperCase()}${suffix}`);
     document.getElementById('turnDot').style.background = getPlayerVar(STATE.activePlayer);
     const undoBtn = document.getElementById('undoMoveBtn');
     const endBtn = document.getElementById('endTurnBtn');
@@ -9841,8 +9915,9 @@
       const tutPrompts = {
         1: 'TUTORIAL 1/4: Click the pulsing gold CONDUIT tile (4,2) to move AEGIS-01 (+2 ATK & +1 RNG · 1 AP)',
         2: 'TUTORIAL 2/4: Click the pulsing enemy TALON-01 to strike (2 AP · rolls 2d6)',
-        3: 'TUTORIAL 3/4: Click "Trap: Deflect (-4 HP)" in your hand below — Blood Cards cost 0 AP!',
-        4: 'TUTORIAL 4/4: Press END TURN [Space] above to watch your Secret Trap spring!'
+        3: 'TUTORIAL 3/4: Tap ⚡ PLAY on "Trap: Deflect (-4 HP)" below — Blood Cards cost 0 AP!',
+        4: 'TUTORIAL 4/4: Press END TURN [Space] above to watch your Secret Trap spring!',
+        5: 'ENEMY TURN: Watch Training Drone strike into your armed Secret Deflect Trap!'
       };
       banner.textContent = tutPrompts[STATE.tutorialStep] || '';
       banner.classList.add('visible');
@@ -9888,7 +9963,15 @@
       const maxAtks = st.wc.id === 'titan' ? 2 : 1;
       const atksLeft = Math.max(0, maxAtks - sel.attacksThisTurn);
 
-      // Build explicit stat modifier breakdown (dial, weight, terrain, surge)
+      // Include live situational ATK bonuses (Pack Tactics Bond +2/adj ally & Blood Surge +7) so Inspector matches Duel Forecast!
+      const adjSwarmAllies = st.wc.id === 'swarm'
+        ? STATE.units.filter(a => a.alive && a.owner === sel.owner && a.id !== sel.id && dist(a.r, a.c, sel.r, sel.c) === 1).length
+        : 0;
+      const packBonus = adjSwarmAllies * 2;
+      const surgeAtk = sel.surgeBonus || 0;
+      const effAtk = st.atk + packBonus + surgeAtk;
+
+      // Build explicit stat modifier breakdown (dial, weight, synergy, terrain, surge)
       const mods = [];
       const d = st.role.dial[st.tier];
       const dialParts = [];
@@ -9899,9 +9982,11 @@
       if (dialParts.length) mods.push(`Dial (${d.label}): ${dialParts.join(', ')}`);
       if (st.wc.armBonus) mods.push(`${st.wc.label}: +${st.wc.armBonus} ARM`);
       if (st.wc.movBonus) mods.push(`${st.wc.label}: +${st.wc.movBonus} MOV`);
+      if (packBonus > 0) mods.push(`Bond: +${packBonus} ATK`);
+      if (st.wc.id === 'skirmisher') mods.push('Flanker: +2 ATK vs flanked foe');
       if (tileHere === 'brush') mods.push('Brush: +2 ARM');
       if (tileHere === 'conduit') mods.push('Conduit: +2 ATK, +1 RNG');
-      if (sel.surgeBonus) mods.push(`Surge: +${sel.surgeBonus} ATK`);
+      if (surgeAtk > 0) mods.push(`Surge: +${surgeAtk} ATK`);
       const modHtml = mods.length
         ? `<div style="font-family:var(--font-mono); font-size:10px; color:var(--brass); margin-top:6px; line-height:1.4;">${mods.join(' · ')}</div>`
         : '';
@@ -9923,15 +10008,15 @@
           </div>
           <div class="insp-hp-bar"><div class="insp-hp-fill" style="width:${pct}%; background:${hpColor};"></div></div>
           <div class="uf-stats">
-            <div><div class="uf-stat-lbl">ATK</div><div class="uf-stat-val">${st.atk}</div></div>
+            <div><div class="uf-stat-lbl">ATK</div><div class="uf-stat-val" style="${effAtk > st.atk ? 'color:var(--good);' : ''}">${effAtk}</div></div>
             <div><div class="uf-stat-lbl">ARM</div><div class="uf-stat-val">${st.arm}</div></div>
             <div><div class="uf-stat-lbl">MOV</div><div class="uf-stat-val">${st.mov}</div></div>
             <div><div class="uf-stat-lbl">RNG</div><div class="uf-stat-val">${st.rng}</div></div>
           </div>
           ${modHtml}
-          <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:10.5px; color:${atksLeft > 0 ? 'var(--good)' : 'var(--muted)'}; margin-top:6px;">
+          <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:10.5px; color:${isMine && atksLeft > 0 ? 'var(--good)' : 'var(--muted)'}; margin-top:6px;">
             <span>ATTACKS LEFT: <strong>${atksLeft} of ${maxAtks}</strong></span>
-            <span style="color:${canUnitMove(sel) ? 'var(--p1)' : 'var(--muted)'};">MOVE: <strong>${canUnitMove(sel) ? 'READY' : 'USED'}</strong></span>
+            <span style="color:${isMine && canUnitMove(sel) ? 'var(--good)' : 'var(--muted)'};">MOVE: <strong>${canUnitMove(sel) ? 'READY' : 'USED'}</strong></span>
           </div>
           <div class="dial-tiers">
             ${st.role.dial.map((d, idx) => `<div class="dial-tier ${st.tier === idx ? 'active' : ''}"><div>${d.label}</div><div style="font-size:9px;">${d.note}</div></div>`).join('')}
@@ -9945,7 +10030,11 @@
               <button id="cancelModeBtn" ${STATE.actionMode === 'normal' ? 'disabled' : ''}>Cancel [Esc]</button>
             </div>
             <div style="font-size:11px; color:var(--muted); margin-top:6px;">${st.role.specialDesc}</div>
-          ` : ''}
+          ` : `
+            <div style="font-size:11px; color:var(--muted); margin-top:8px; padding-top:6px; border-top:1px solid var(--border);">
+              <strong style="color:var(--ink);">Role Special (${st.role.specialName}):</strong> ${st.role.specialDesc}
+            </div>
+          `}
         </div>
       `;
 
@@ -10117,8 +10206,10 @@
       const isTutCard = STATE.mode === 'tutorial' && STATE.tutorialStep === 3 && card.id === 'trap_deflect';
       const isArmedCard = STATE.actionMode === 'card' && STATE.activeCardIndex === idx;
       const payers = getEligiblePayers(card);
-      const previewPayer = (selectedOwn && payers.some(p => p.id === selectedOwn.id)) ? selectedOwn : (payers[0] || null);
+      const selEligible = Boolean(selectedOwn && payers.some(p => p.id === selectedOwn.id));
+      const previewPayer = selEligible ? selectedOwn : (payers[0] || null);
       const playable = payers.length > 0;
+      const isDirectCast = card.target === 'instant' || card.target === 'self_or_ally' || card.target === 'trap';
       const badge = getCardKindBadge(card);
 
       let footText = '';
@@ -10129,18 +10220,26 @@
           ? `Need unit >${card.cost} HP`
           : (card.target === 'enemy_4' ? 'No foe within 4 tiles' : 'No open tile nearby');
         footColor = 'var(--muted)';
-      } else if (isArmedCard && (card.target === 'instant' || card.target === 'self_or_ally' || card.target === 'trap')) {
-        footText = '⚡ Tap again or Cast above!';
+      } else if (isArmedCard && isDirectCast) {
+        footText = `${previewPayer.name} (${previewPayer.hp}→${previewPayer.hp - card.cost} HP)`;
         footColor = '#facc15';
       } else if (isArmedCard) {
         footText = card.target === 'enemy_4' ? '🎯 Pick foe above or on board' : '🏃 Tap highlighted board tile';
         footColor = '#facc15';
+      } else if (selectedOwn && !selEligible) {
+        const whyShort = selectedOwn.hp <= card.cost ? `≤${card.cost} HP` : (card.target === 'enemy_4' ? 'no foe Rng 4' : 'blocked');
+        footText = `${selectedOwn.name} ${whyShort} · ${previewPayer.name} (${previewPayer.hp}→${previewPayer.hp - card.cost})`;
+        footColor = '#93c5fd';
       } else if (card.target === 'enemy_4') {
         const nFoes = getCardValidTargets(card, previewPayer).units.length;
         footText = `🎯 ${nFoes} in Rng · ${previewPayer.name} (${previewPayer.hp}→${previewPayer.hp - card.cost})`;
       } else {
-        footText = `▶ ${previewPayer.name} pays (${previewPayer.hp}→${previewPayer.hp - card.cost} HP)`;
+        footText = `${previewPayer.name} (${previewPayer.hp}→${previewPayer.hp - card.cost} HP)`;
       }
+
+      const quickBtnHtml = (playable && canUseHand)
+        ? `<button type="button" class="cmd-quick-cast" data-quick-cast="${idx}">${isDirectCast ? '⚡ PLAY' : '🎯 AIM'}</button>`
+        : '';
 
       cEl.className = 'cmd-card'
         + (isArmedCard ? ' active-card' : '')
@@ -10155,10 +10254,28 @@
           <span class="cmd-card-kind" style="background:${badge.bg}; color:${badge.col};">${badge.txt}</span>
           <div class="cmd-card-desc">${card.desc}</div>
         </div>
-        <div class="cmd-card-foot" style="color:${footColor};">
-          <span>${footText}</span>
+        <div class="cmd-card-foot" style="color:${footColor}; display:flex; align-items:center; justify-content:space-between; gap:5px;">
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${footText}</span>
+          ${quickBtnHtml}
         </div>
       `;
+      const qBtn = cEl.querySelector('[data-quick-cast]');
+      if (qBtn) {
+        qBtn.addEventListener('click', ev => {
+          ev.stopPropagation();
+          if (!canUseHand || !playable || !previewPayer) return;
+          Sound.click();
+          if (isDirectCast) {
+            playBloodCard(idx, previewPayer);
+          } else {
+            Haptics.tap();
+            STATE.selectedUnitId = previewPayer.id;
+            STATE.actionMode = 'card';
+            STATE.activeCardIndex = idx;
+            renderBattleUI();
+          }
+        });
+      }
       cEl.addEventListener('click', () => {
         if (!canUseHand) return;
         if (!playable || !previewPayer) {
@@ -10171,16 +10288,19 @@
           return;
         }
         Sound.click();
-        // Tutorial Step 3 or 2nd click on an armed Instant/Buff/Trap card casts immediately!
-        if ((isTutCard || isArmedCard) && (card.target === 'instant' || card.target === 'self_or_ally' || card.target === 'trap')) {
+        if (isArmedCard && isDirectCast) {
           playBloodCard(idx, previewPayer);
           return;
         }
-        // Toggle off if clicking an already-armed targeted card
         if (isArmedCard) {
           STATE.actionMode = 'normal';
           STATE.activeCardIndex = null;
           renderBattleUI();
+          return;
+        }
+        // Single-payer direct cards play in 1 tap when only 1 fighter can pay; multi-payer opens Who-Pays tray
+        if (isDirectCast && payers.length === 1) {
+          playBloodCard(idx, previewPayer);
           return;
         }
         Haptics.tap();
