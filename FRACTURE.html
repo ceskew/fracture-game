@@ -6368,7 +6368,26 @@
       const foes = enemies();
       if (!myUnits.length || !foes.length) break;
 
-      // 0. Warlord Catalyst healing check (Transfuse wounded ally)
+      // 0a. Backline Mobilization: on Turn 2+, never leave a 4th/5th Swarm fighter stranded on the spawn edge
+      if (STATE.turn >= 2 && STATE.ap >= 1) {
+        const stranded = myUnits.find(u => canUnitMove(u) && ((aiOwner === 2 && u.c >= COLS - 1) || (aiOwner === 1 && u.c <= 0)) && getReachableTiles(u).length > 0);
+        if (stranded) {
+          const nearest = foes.reduce((b, f) => dist(stranded.r, stranded.c, f.r, f.c) < dist(stranded.r, stranded.c, b.r, b.c) ? f : b, foes[0]);
+          const bestTile = getReachableTiles(stranded).sort((a, b) => {
+            const da = dist(a.r, a.c, nearest.r, nearest.c) + (a.c === stranded.c ? 4 : 0);
+            const db = dist(b.r, b.c, nearest.r, nearest.c) + (b.c === stranded.c ? 4 : 0);
+            return da - db;
+          })[0];
+          if (bestTile) {
+            STATE.selectedUnitId = stranded.id;
+            executeMove(stranded, bestTile.r, bestTile.c);
+            await wait(360);
+            continue;
+          }
+        }
+      }
+
+      // 0b. Warlord Catalyst healing check (Transfuse wounded ally)
       if (diff === 'hard' && STATE.ap >= 2) {
         const cat = myUnits.find(u => u.role === 'catalyst' && u.hp > 14);
         if (cat) {
@@ -6469,7 +6488,7 @@
             }
           }
         }
-        if (bestMove && bestMove.score > -6) {
+        if (bestMove && bestMove.score > -18) {
           STATE.selectedUnitId = bestMove.u.id;
           executeMove(bestMove.u, bestMove.tile.r, bestMove.tile.c);
           await wait(380);
@@ -6477,28 +6496,30 @@
         }
       }
 
-      // 3. Saboteur Proximity Mine placement & Vanguard Fortify with spare AP (Tactician & Warlord)
-      if (diff !== 'easy' && STATE.ap >= 2) {
-        const ownMineCount = (STATE.mines || []).filter(m => m.owner === aiOwner).length;
-        const sab = !laidMineThisTurn && ownMineCount < 3 ? myUnits.find(u => u.role === 'saboteur' && getSaboteurMineTiles(u).length > 0) : null;
-        if (sab) {
-          let bestMine = null;
-          for (const mt of getSaboteurMineTiles(sab)) {
-            const minFoeD = Math.min(...foes.map(f => dist(mt.r, mt.c, f.r, f.c)));
-            let mScore = (minFoeD === 1 ? 26 : (minFoeD === 2 ? 20 : (minFoeD === 3 ? 12 : 0)));
-            if (STATE.grid[mt.r][mt.c] === 'conduit') mScore += 22;
-            if (STATE.grid[mt.r][mt.c] === 'brush') mScore += 8;
-            if (!bestMine || mScore > bestMine.mScore) bestMine = { mt, mScore };
-          }
-          if (bestMine && bestMine.mScore >= 14) {
-            laidMineThisTurn = true;
-            STATE.selectedUnitId = sab.id;
-            executeSpecial(sab, bestMine.mt);
-            await wait(380);
-            continue;
+      // 3. Saboteur Proximity Mine placement & Vanguard Fortify with spare AP
+      if (STATE.ap >= 2) {
+        if (diff !== 'easy') {
+          const ownMineCount = (STATE.mines || []).filter(m => m.owner === aiOwner).length;
+          const sab = !laidMineThisTurn && ownMineCount < 3 ? myUnits.find(u => u.role === 'saboteur' && getSaboteurMineTiles(u).length > 0) : null;
+          if (sab) {
+            let bestMine = null;
+            for (const mt of getSaboteurMineTiles(sab)) {
+              const minFoeD = Math.min(...foes.map(f => dist(mt.r, mt.c, f.r, f.c)));
+              let mScore = (minFoeD === 1 ? 26 : (minFoeD === 2 ? 20 : (minFoeD === 3 ? 12 : 0)));
+              if (STATE.grid[mt.r][mt.c] === 'conduit') mScore += 22;
+              if (STATE.grid[mt.r][mt.c] === 'brush') mScore += 8;
+              if (!bestMine || mScore > bestMine.mScore) bestMine = { mt, mScore };
+            }
+            if (bestMine && bestMine.mScore >= 14) {
+              laidMineThisTurn = true;
+              STATE.selectedUnitId = sab.id;
+              executeSpecial(sab, bestMine.mt);
+              await wait(380);
+              continue;
+            }
           }
         }
-        const van = myUnits.find(u => u.role === 'vanguard' && STATE.ap >= 2 && u.shield < 4 && (u.hp < u.maxHP * 0.8 || foes.some(f => dist(u.r, u.c, f.r, f.c) <= 3)));
+        const van = myUnits.find(u => u.role === 'vanguard' && STATE.ap >= 2 && u.shield < 6);
         if (van) {
           STATE.selectedUnitId = van.id;
           executeSpecial(van);
