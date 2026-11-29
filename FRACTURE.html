@@ -1597,11 +1597,13 @@
           <button id="whatsNewBtn" style="position:relative; border-color:rgba(212,163,89,0.45); color:var(--brass);">v5.1 · WHAT'S NEW<span id="whatsNewDot" style="display:none; position:absolute; top:-3px; right:-3px; width:8px; height:8px; border-radius:50%; background:var(--crit); border:1px solid var(--panel);"></span></button>
           <button id="howToPlayBtn">HOW TO PLAY</button>
           <button id="confirmAtkBtn" title="Require a second click on an enemy target to confirm 2d6 attacks">2-CLICK ATK: OFF</button>
+          <button id="hapticsBtn" title="Toggle subtle mobile vibration &amp; iPhone Taptic feedback">HAPTICS: ON</button>
           <button id="soundBtn">SOUND: OFF</button>
         </div>
       </div>
     </div>
   </header>
+  <label id="iosTapticLabel" for="iosTapticInput" aria-hidden="true" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none; overflow:hidden;"><input type="checkbox" switch id="iosTapticInput" tabindex="-1" /></label>
 
   <!-- LOBBY SCREEN -->
   <section id="lobbyScreen" class="screen active">
@@ -2656,6 +2658,87 @@
     }
   };
 
+  const HAPTICS_PREF_KEY = 'fracture_haptics_v1';
+  const Haptics = {
+    enabled: true,
+    _timers: [],
+    _lastClickAt: 0,
+    syncBtn() {
+      const btn = document.getElementById('hapticsBtn');
+      if (!btn) return;
+      btn.textContent = this.enabled ? 'HAPTICS: ON' : 'HAPTICS: OFF';
+      btn.style.borderColor = this.enabled ? 'rgba(16,185,129,0.5)' : '';
+      btn.style.color = this.enabled ? 'var(--good)' : '';
+    },
+    initFromStorage() {
+      let saved = null;
+      try { saved = localStorage.getItem(HAPTICS_PREF_KEY); } catch (_) {}
+      if (saved === '0') {
+        this.enabled = false;
+      } else if (saved === '1') {
+        this.enabled = true;
+      } else {
+        let reduced = false;
+        try { reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
+        this.enabled = !reduced;
+      }
+      this.syncBtn();
+    },
+    clearPending() {
+      while (this._timers.length) clearTimeout(this._timers.pop());
+    },
+    toggle() {
+      this.enabled = !this.enabled;
+      try { localStorage.setItem(HAPTICS_PREF_KEY, this.enabled ? '1' : '0'); } catch (_) {}
+      Sound.click();
+      this.syncBtn();
+      if (this.enabled) {
+        this.pulse([14, 28, 18], 2, 75);
+      } else {
+        this.clearPending();
+        try { if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(0); } catch (_) {}
+      }
+    },
+    pulse(pattern, iosPulses = 1, iosGapMs = 78) {
+      if (!this.enabled) return;
+      this.clearPending();
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try { navigator.vibrate(pattern); return; } catch (_) {}
+      }
+      const hasTouch = (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) || (typeof window !== 'undefined' && 'ontouchstart' in window);
+      if (!hasTouch) return;
+      const lbl = document.getElementById('iosTapticLabel');
+      if (!lbl) return;
+      const fireOne = () => {
+        if (!this.enabled) return;
+        this._lastClickAt = Date.now();
+        try { lbl.click(); } catch (_) {}
+      };
+      const now = Date.now();
+      const baseDelay = (now - this._lastClickAt < 48) ? 52 : 0;
+      for (let i = 0; i < iosPulses; i++) {
+        const delay = baseDelay + i * iosGapMs;
+        if (delay === 0) {
+          fireOne();
+        } else {
+          this._timers.push(setTimeout(fireOne, delay));
+        }
+      }
+    },
+    tap() { this.pulse(10, 1, 70); },
+    dice() { this.pulse([12, 30, 14], 1, 70); },
+    hit(heavy = false) {
+      if (heavy) this.pulse([18, 24, 24], 2, 78);
+      else this.pulse(16, 1, 70);
+    },
+    crit() { this.pulse([26, 34, 42, 28, 56], 3, 76); },
+    bloodCast(isTrap = false) {
+      if (isTrap) this.pulse([14, 30, 16], 2, 82);
+      else this.pulse([18, 26, 28], 2, 82);
+    },
+    kill() { this.pulse([24, 30, 48], 2, 85); }
+  };
+
   /* ============================================================================
      3. GAME DATA: ROLES, WEIGHT CLASSES, BLOOD CARDS, CALLSIGNS
      ============================================================================ */
@@ -2828,6 +2911,7 @@
   }
   function showDiceRoll(roll, attackerName = '') {
     if (roll && typeof spawn3dDiceRoll === 'function') spawn3dDiceRoll(roll);
+    if (roll) Haptics.dice();
     const el = document.getElementById('diceTray');
     if (!el || !roll) return;
     clearInterval(diceRollAnimTimer);
@@ -3559,6 +3643,7 @@
     startPlayableTutorial();
   });
 
+  document.getElementById('hapticsBtn')?.addEventListener('click', () => Haptics.toggle());
   document.getElementById('soundBtn').addEventListener('click', () => Sound.toggle());
   document.getElementById('newMatchBtn').addEventListener('click', () => {
     Sound.click();
@@ -5101,6 +5186,7 @@
     unit.shield = 0;
     const planter = STATE.units.find(x => x.id === mine.planterId) || null;
     Sound.mineBoom();
+    Haptics.kill();
     spawnShockwave(unit.r, unit.c, '#f97316', 1.25);
     spawnParticles(unit.r, unit.c, '#f97316', 24, 3.9, false);
     triggerBoardImpact(7.5, 45, '#f97316');
@@ -5282,9 +5368,11 @@
     triggerBoardImpact(isCrit ? 9.5 : (isHeavy ? 5.8 : (hpDmg > 0 ? 3.5 : 2.0)), stopMs, isCrit ? '#facc15' : null);
     if (isCrit) {
       Sound.crit();
+      Haptics.crit();
       showCutIn(attacker, '⚡ 12 · CRITICAL FRACTURE!', ROLE_BARKS[attacker.role]?.crit, '#facc15');
     } else {
       Sound.hit();
+      if (isHeavy) Haptics.hit(true);
     }
 
     target.shield -= shieldAbsorb;
@@ -5307,6 +5395,7 @@
       spawnParticles(target.r, target.c, '#ef4444', 32, 4.8, true);
       triggerBoardImpact(11, 85, isCrit ? '#facc15' : '#ef4444');
       Sound.kill();
+      if (!isCrit) Haptics.kill();
       if (getWeightClass(attacker.maxHP).id === 'champion') {
         STATE.ap = Math.min(STATE.maxAP + 2, STATE.ap + 1);
         spawnFloat(attacker.r, attacker.c, '+1 AP', '#d4a359');
@@ -5458,6 +5547,7 @@
     if (STATE.stats && STATE.stats[payer.owner]) STATE.stats[payer.owner].blood += card.cost;
     spawnFloat(payer.r, payer.c, `-${card.cost} BLOOD`, '#fda4af');
     Sound.card();
+    if (!isRemote) Haptics.bloodCast(card.target === 'trap');
     triggerCounterTrap(payer.owner);
 
     if (card.target === 'trap') {
@@ -7762,6 +7852,7 @@
               STATE.pendingAttackTargetId = clickedUnit.id;
               STATE.hoverCell = { r, c };
               Sound.click();
+              Haptics.tap();
               const prev = previewAttackDamage(sel, clickedUnit);
               const lo = Math.max(2, Math.round(prev.total * 0.65));
               const hi = Math.max(2, Math.round(prev.total * 1.5));
@@ -9912,6 +10003,7 @@
           renderBattleUI();
           return;
         }
+        Haptics.tap();
         STATE.selectedUnitId = previewPayer.id;
         STATE.actionMode = 'card';
         STATE.activeCardIndex = idx;
@@ -10244,7 +10336,8 @@
       items: [
         'Adaptive Cell Phone & Desktop Engine: Mobile GPU profiling (1.65x DPR cap, 1024 shadows, 30fps idle battery-saver, background tab pause), exact horizontal + vertical aspect-ratio 3D camera fit, 2-finger pinch-to-zoom, 4-tab single-screen phone command dock (Unit, Cards, Squads, Log), and Desktop Wide Arena [F] + clutter-free ☰ MENU header.',
         'Guided Blood Hand Redesign: Every Blood Card now shows a clear 0-AP Type Badge, live Who-Pays HP preview (e.g., AEGIS 30→25 HP), plain-English availability, auto-payer selection, a 1-Tap Guided Cast & Enemy Target Bar right above your hand, celebratory on-board toasts, and a ? HOW IT WORKS quick guide.',
-        'Fullscreen iPhone Home Screen App & QR Launcher (📱 PHONE QR): Custom obsidian-and-brass FRACTURE iOS icon, Web App Manifest + Service Worker, seamless Dynamic Island / safe-area topbar bleed, and in-game QR codes for Home Wi-Fi or Live Cloud URL with automatic ?room=CODE match deep-links.'
+        'Fullscreen iPhone Home Screen App & QR Launcher (📱 PHONE QR): Custom obsidian-and-brass FRACTURE iOS icon, Web App Manifest + Service Worker, seamless Dynamic Island / safe-area topbar bleed, and in-game QR codes for Home Wi-Fi or Live Cloud URL with automatic ?room=CODE match deep-links.',
+        'Mobile Vibration & iPhone Taptic Haptics (HAPTICS: ON/OFF): Subtle physical tactile feedback for 2d6 dice rolls, Heavy hits, 12 CRITICAL FRACTURE! impacts, eliminations, and 0-AP Blood Card casts via both Web Vibration and iOS Safari Taptic switch pulses.'
       ]
     },
     {
@@ -10780,6 +10873,7 @@
   }
 
   Sound.initFromStorage();
+  Haptics.initFromStorage();
   initConfirmAtkPref();
   renderLeaderboard();
   let savedCallsign = '';
