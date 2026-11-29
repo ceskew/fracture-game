@@ -1567,6 +1567,7 @@
       <div class="top-menu-wrap" id="topMenuWrap">
         <button type="button" id="topMenuBtn" title="Menu & Settings">☰ MENU</button>
         <div class="top-menu-items" id="topMenuPopover">
+          <button id="phoneQrBtn" style="border-color:rgba(56,189,248,0.5); color:#7dd3fc;">📱 PHONE QR</button>
           <button id="profileBtn">PROFILE</button>
           <button id="lobbyLbBtn">LEADERBOARD</button>
           <button id="whatsNewBtn" style="position:relative; border-color:rgba(212,163,89,0.45); color:var(--brass);">v5.1 · WHAT'S NEW<span id="whatsNewDot" style="display:none; position:absolute; top:-3px; right:-3px; width:8px; height:8px; border-radius:50%; background:var(--crit); border:1px solid var(--panel);"></span></button>
@@ -1734,6 +1735,7 @@
         <div class="net-badge" id="lobbyNetBadge">
           Checking server connection...
         </div>
+        <button type="button" id="lobbyQrBtn" style="margin-top:8px; width:100%; border-color:rgba(56,189,248,0.45); color:#7dd3fc; background:rgba(56,189,248,0.08); display:flex; align-items:center; justify-content:center; gap:7px;">📱 Open on iPhone / Scan QR Code</button>
       </div>
     </div>
   </section>
@@ -2167,6 +2169,7 @@
       es.addEventListener('hello', e => {
         const data = JSON.parse(e.data);
         this.connected = true;
+        if (data.lanUrl) this.lanUrl = data.lanUrl;
         this.cachedBoard = data.leaderboard || this.cachedBoard;
         this.openRooms = data.rooms || [];
         this.liveMatches = data.liveMatches || [];
@@ -10453,6 +10456,266 @@
     }
   } catch (_) {}
 
+  /* ============================================================================
+     14. ZERO-DEPENDENCY ISO-18004 SVG QR CODE LAUNCHER & ?room= DEEP-LINK
+     ============================================================================ */
+  const QR_V_SPEC = {
+    1: { size: 21, data: 19,  ec: 7,  align: [] },
+    2: { size: 25, data: 34,  ec: 10, align: [18] },
+    3: { size: 29, data: 55,  ec: 15, align: [22] },
+    4: { size: 33, data: 80,  ec: 20, align: [26] },
+    5: { size: 37, data: 108, ec: 26, align: [30] },
+    6: { size: 41, data: 136, ec: 36, align: [34] }
+  };
+
+  function encodeQrMatrix(text) {
+    const bytes = Array.from(new TextEncoder().encode(String(text)));
+    let ver = 1;
+    while (ver <= 5 && bytes.length + 2 > QR_V_SPEC[ver].data) ver++;
+    const spec = QR_V_SPEC[ver];
+    const N = spec.size;
+
+    // 1. Build Byte-Mode (0100) bit stream
+    const bits = [];
+    const pushBits = (val, len) => {
+      for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
+    };
+    pushBits(0b0100, 4);
+    pushBits(bytes.length, 8);
+    bytes.forEach(b => pushBits(b, 8));
+    const maxDataBits = spec.data * 8;
+    const term = Math.min(4, maxDataBits - bits.length);
+    for (let i = 0; i < term; i++) bits.push(0);
+    while (bits.length % 8 !== 0) bits.push(0);
+    const dataWords = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let w = 0;
+      for (let b = 0; b < 8; b++) w = (w << 1) | bits[i + b];
+      dataWords.push(w);
+    }
+    const padBytes = [0xec, 0x11];
+    let pIdx = 0;
+    while (dataWords.length < spec.data) {
+      dataWords.push(padBytes[pIdx++ % 2]);
+    }
+
+    // 2. GF(256) Reed-Solomon Error Correction (1-block exact for Versions 1..5 Level L)
+    const EXP = new Uint8Array(512);
+    const LOG = new Uint8Array(256);
+    let v = 1;
+    for (let i = 0; i < 255; i++) {
+      EXP[i] = v;
+      LOG[v] = i;
+      v = (v << 1) ^ ((v & 0x80) ? 0x11d : 0);
+    }
+    for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+    const gfMul = (a, b) => (a === 0 || b === 0) ? 0 : EXP[LOG[a] + LOG[b]];
+
+    let gen = [1];
+    for (let i = 0; i < spec.ec; i++) {
+      const next = new Array(gen.length + 1).fill(0);
+      const root = EXP[i];
+      for (let j = 0; j < gen.length; j++) {
+        next[j] ^= gen[j];
+        next[j + 1] ^= gfMul(gen[j], root);
+      }
+      gen = next;
+    }
+    const rem = new Array(spec.ec).fill(0);
+    for (const d of dataWords) {
+      const factor = d ^ rem[0];
+      rem.shift();
+      rem.push(0);
+      for (let j = 0; j < spec.ec; j++) rem[j] ^= gfMul(gen[j + 1], factor);
+    }
+    const allWords = dataWords.concat(rem);
+    const allBits = [];
+    allWords.forEach(w => push_word(allBits, w));
+    function push_word(arr, w) {
+      for (let i = 7; i >= 0; i--) arr.push((w >>> i) & 1);
+    }
+
+    // 3. Build Function Matrix & Reserved Map
+    const mat = Array.from({ length: N }, () => new Uint8Array(N));
+    const res = Array.from({ length: N }, () => new Uint8Array(N));
+    const setFunc = (r, c, dark) => {
+      if (r < 0 || r >= N || c < 0 || c >= N) return;
+      mat[r][c] = dark ? 1 : 0;
+      res[r][c] = 1;
+    };
+    const placeFinder = (r0, c0) => {
+      for (let dr = -1; dr <= 7; dr++) {
+        for (let dc = -1; dc <= 7; dc++) {
+          const r = r0 + dr, c = c0 + dc;
+          const inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+          const onRing = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+          const inCore = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+          setFunc(r, c, inOuter && (onRing || inCore));
+        }
+      }
+    };
+    placeFinder(0, 0);
+    placeFinder(0, N - 7);
+    placeFinder(N - 7, 0);
+
+    for (const ac of spec.align) {
+      for (let dr = -2; dr <= 2; dr++) {
+        for (let dc = -2; dc <= 2; dc++) {
+          const dist = Math.max(Math.abs(dr), Math.abs(dc));
+          setFunc(ac + dr, ac + dc, dist !== 1);
+        }
+      }
+    }
+    for (let i = 8; i < N - 8; i++) {
+      if (!res[6][i]) setFunc(6, i, i % 2 === 0);
+      if (!res[i][6]) setFunc(i, 6, i % 2 === 0);
+    }
+    // Reserve format strips & dark module
+    for (let i = 0; i <= 8; i++) {
+      if (!res[8][i]) res[8][i] = 1;
+      if (!res[i][8]) res[i][8] = 1;
+    }
+    for (let i = 0; i < 8; i++) {
+      res[8][N - 1 - i] = 1;
+      if (i < 7) res[N - 1 - i][8] = 1;
+    }
+    setFunc(N - 8, 8, true);
+
+    // 4. Zigzag Data Bit Placement
+    let bitIdx = 0;
+    let upward = true;
+    for (let right = N - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < N; vert++) {
+        const r = upward ? (N - 1 - vert) : vert;
+        for (let lr = 0; lr < 2; lr++) {
+          const c = right - lr;
+          if (!res[r][c]) {
+            mat[r][c] = bitIdx < allBits.length ? allBits[bitIdx++] : 0;
+          }
+        }
+      }
+      upward = !upward;
+    }
+
+    // 5. Apply Mask 0 ((r + c) % 2 === 0) & Format Info (ECC L = 01, Mask 0 -> 0x77c4)
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        if (!res[r][c] && ((r + c) % 2 === 0)) mat[r][c] ^= 1;
+      }
+    }
+    const fmt = 0x77c4;
+    const topLeftCoords = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+    for (let b = 0; b < 15; b++) {
+      const bit = (fmt >>> (14 - b)) & 1;
+      const [fr, fc] = topLeftCoords[b];
+      mat[fr][fc] = bit;
+    }
+    for (let b = 0; b < 7; b++) {
+      mat[N - 1 - b][8] = (fmt >>> (14 - b)) & 1;
+    }
+    for (let b = 7; b < 15; b++) {
+      mat[8][N - 15 + b] = (fmt >>> (14 - b)) & 1;
+    }
+    return mat;
+  }
+
+  function renderQrSvg(url, px = 188) {
+    const mat = encodeQrMatrix(url);
+    const N = mat.length;
+    const quiet = 4;
+    const total = N + quiet * 2;
+    let pathD = '';
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        if (mat[r][c]) pathD += `M${c + quiet},${r + quiet}h1v1h-1z`;
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges" style="border-radius:10px; background:#ffffff; box-shadow:0 8px 24px rgba(0,0,0,0.45);"><rect width="${total}" height="${total}" fill="#ffffff"/><path d="${pathD}" fill="#0b0f19"/></svg>`;
+  }
+
+  function getCanonicalCloudUrl() {
+    const og = document.querySelector('meta[property="og:url"]')?.getAttribute('content') || '';
+    if (typeof location !== 'undefined' && location.protocol.startsWith('http') && !/^(localhost|127\.|192\.168\.|10\.|172\.)/.test(location.hostname || '')) {
+      return location.origin;
+    }
+    return og.replace(/\/$/, '');
+  }
+
+  function openPhoneQrLauncher(preferWifi = null) {
+    document.getElementById('topMenuPopover')?.classList.remove('open');
+    const cloudBase = getCanonicalCloudUrl();
+    const lanBase = NetworkAdapter.lanUrl || (
+      typeof location !== 'undefined' && /^(192\.168\.|10\.|172\.)/.test(location.hostname || '')
+        ? location.origin
+        : ''
+    );
+    const useWifi = preferWifi !== null ? preferWifi : Boolean(lanBase);
+    const base = (useWifi && lanBase) ? lanBase : cloudBase;
+    const roomSuffix = STATE.roomCode ? `/?room=${encodeURIComponent(STATE.roomCode)}` : '';
+    const targetUrl = base ? `${base}${roomSuffix}` : '';
+    const qrSvg = targetUrl ? renderQrSvg(targetUrl, 196) : '';
+
+    const modeTabsHtml = lanBase
+      ? `<div style="display:inline-flex; gap:6px; margin-bottom:10px; background:#0d111a; padding:4px; border-radius:999px; border:1px solid var(--border);">
+           <button type="button" id="qrTabWifi" class="${useWifi ? 'active-tab' : ''}" style="border-radius:999px; padding:4px 11px; font-size:11px;">📶 Home Wi-Fi (Instant)</button>
+           <button type="button" id="qrTabCloud" class="${!useWifi ? 'active-tab' : ''}" style="border-radius:999px; padding:4px 11px; font-size:11px;">🌐 Live Cloud URL</button>
+         </div>`
+      : `<div style="font-family:var(--font-mono); font-size:10.5px; color:var(--muted); margin-bottom:10px;">🌐 LIVE CLOUD LINK (Run 'Play on iPhone (QR).command' for instant local Wi-Fi mode)</div>`;
+
+    const roomBadgeHtml = STATE.roomCode
+      ? `<div style="margin-top:8px; font-family:var(--font-mono); font-size:11px; color:var(--good);">✓ Includes Room <strong>${STATE.roomCode}</strong> — scanning joins your match automatically!</div>`
+      : '';
+
+    showModal(
+      '📱 OPEN FRACTURE ON IPHONE',
+      'Point your iPhone Camera at this QR code and tap the yellow banner:',
+      [
+        {
+          label: '📋 Copy Link',
+          primary: true,
+          onClick: async () => {
+            try { await navigator.clipboard.writeText(targetUrl); } catch (_) {}
+            Sound.click();
+            hideModal();
+            showRollToast(`<strong style="color:var(--good);">📋 MOBILE LINK COPIED!</strong><br/>${targetUrl}`, 'var(--good)');
+          }
+        },
+        { label: 'Close', primary: false, onClick: () => hideModal() }
+      ],
+      `<div style="display:flex; flex-direction:column; align-items:center; margin-bottom:14px;">
+        ${modeTabsHtml}
+        ${qrSvg}
+        <div style="margin-top:10px; padding:6px 10px; border-radius:6px; background:#0b0f17; border:1px solid var(--border); font-family:var(--font-mono); font-size:11.5px; color:var(--brass); word-break:break-all;">${targetUrl}</div>
+        ${roomBadgeHtml}
+      </div>`
+    );
+    document.getElementById('qrTabWifi')?.addEventListener('click', () => { Sound.click(); openPhoneQrLauncher(true); });
+    document.getElementById('qrTabCloud')?.addEventListener('click', () => { Sound.click(); openPhoneQrLauncher(false); });
+  }
+
+  document.getElementById('phoneQrBtn')?.addEventListener('click', () => { Sound.click(); openPhoneQrLauncher(); });
+  document.getElementById('lobbyQrBtn')?.addEventListener('click', () => { Sound.click(); openPhoneQrLauncher(); });
+
+  function applyStartupDeepLinks() {
+    if (typeof location === 'undefined' || !location.search) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get('qr') === '1') {
+      setTimeout(() => openPhoneQrLauncher(), 320);
+    }
+    const roomParam = (params.get('room') || '').trim().toUpperCase();
+    if (/^[A-Z0-9]{4}$/.test(roomParam)) {
+      const modeSel = document.getElementById('modeSelect');
+      if (modeSel) {
+        modeSel.value = 'online';
+        modeSel.dispatchEvent(new Event('change'));
+      }
+      const roomInp = document.getElementById('roomCodeInput');
+      if (roomInp) roomInp.value = roomParam;
+      setTimeout(() => joinOnlineRoom(roomParam), 450);
+    }
+  }
+
   Sound.initFromStorage();
   initConfirmAtkPref();
   renderLeaderboard();
@@ -10465,6 +10728,7 @@
     try {
       if (!localStorage.getItem(TUT_KEY)) openTutorial(0);
     } catch (_) {}
+    applyStartupDeepLinks();
   } else {
     const gateOverlay = document.getElementById('callsignOverlay');
     gateOverlay.classList.add('active');

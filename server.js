@@ -361,7 +361,9 @@ const server = http.createServer(async (req, res) => {
 
   // Health check
   if (req.method === 'GET' && pathname === '/api/health') {
-    return json(res, 200, { ok: true, playersOnline: clients.size, activeRooms: rooms.size });
+    const lip = getLocalIP();
+    const lanUrl = lip && lip !== 'localhost' ? `http://${lip}:${PORT}` : null;
+    return json(res, 200, { ok: true, playersOnline: clients.size, activeRooms: rooms.size, lanUrl });
   }
 
   // SSE Real-Time Event Stream
@@ -387,8 +389,11 @@ const server = http.createServer(async (req, res) => {
     }
     clients.set(clientId, { res, roomCode, name: cleanName });
     pruneMatchQueue();
+    const lip = getLocalIP();
+    const lanUrl = lip && lip !== 'localhost' ? `http://${lip}:${PORT}` : null;
     sendSSE(res, 'hello', {
       clientId,
+      lanUrl,
       playersOnline: clients.size,
       onlinePlayers: getOnlinePlayersSummary(),
       rooms: getOpenRoomsSummary(),
