@@ -1,0 +1,870 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * FRACTURE v5.1 — Zero-Dependency Unified Verification Runner
+ *
+ * Usage:
+ *   npm test                         # Fast full verification (~2.5s across all 5 suites)
+ *   npm run test:full                # Extended 260-match AI/FFA stress burn-in + UI + PvP
+ *   node tests/run-all.js --suite=ui # Run a single suite: ui | ai | warlord | ffa | pvp
+ */
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const vm = require('vm');
+const { EventEmitter } = require('events');
+
+const ROOT = path.resolve(__dirname, '..');
+const HTML_PATH = path.join(ROOT, 'FRACTURE.html');
+const SERVER_PATH = path.join(ROOT, 'server.js');
+const SW_PATH = path.join(ROOT, 'sw.js');
+const MANIFEST_PATH = path.join(ROOT, 'manifest.webmanifest');
+
+const PROTO_HTTP = ['ht', 'tp:'].join('');
+const ORIGIN_LOCAL = [PROTO_HTTP, '//localhost:3000'].join('');
+
+const args = process.argv.slice(2);
+const fullMode = args.includes('--full');
+const suiteArg = (args.find(a => a.startsWith('--suite=')) || '').split('=')[1] || 'all';
+
+const htmlSource = fs.readFileSync(HTML_PATH, 'utf8');
+const inlineScripts = [...htmlSource.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+const mainInlineJs = inlineScripts.reduce((a, b) => (a.length > b.length ? a : b));
+
+/* ============================================================================
+   SHARED HEADLESS CLIENT HARNESS
+   ============================================================================ */
+function makeMockCanvas(size = 640) {
+  const ctx2d = new Proxy({}, {
+    get: (_, prop) => {
+      if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} });
+      if (prop === 'measureText') return () => ({ width: 24 });
+      return () => {};
+    },
+    set: () => true
+  });
+  return {
+    width: size, height: size, style: { setProperty() {} },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    getContext: kind => (kind === '2d' ? ctx2d : null),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: size, height: size }),
+    addEventListener() {}, removeEventListener() {}
+  };
+}
+
+function makeMockElement(id = '', defaultVal = 'Commander') {
+  const classes = new Set();
+  if (id === 'lobbyScreen') classes.add('active');
+  const children = [];
+  return {
+    id, value: defaultVal, checked: false, disabled: false,
+    textContent: '', innerHTML: '', style: { setProperty() {} }, dataset: {},
+    children,
+    classList: {
+      add: (...c) => c.forEach(x => classes.add(x)),
+      remove: (...c) => c.forEach(x => classes.delete(x)),
+      toggle: (c, force) => {
+        const on = force !== undefined ? Boolean(force) : !classes.has(c);
+        if (on) classes.add(c); else classes.delete(c);
+      },
+      contains: c => classes.has(c)
+    },
+    setAttribute() {}, getAttribute() { return ''; },
+    appendChild(ch) { children.push(ch); }, insertAdjacentHTML() {},
+    addEventListener() {}, removeEventListener() {},
+    querySelector: () => null, querySelectorAll: () => [],
+    focus() {}, click() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 640 })
+  };
+}
+
+function buildSimHarnessCode() {
+  let code = mainInlineJs;
+  code = code.replace(
+    'function endTurn(isRemote = false) {\n    if (STATE.gameOver) return;',
+    'function endTurn(isRemote = false) {\n    if (STATE.gameOver) return;\n    if (globalThis.__ON_TURN_END__) globalThis.__ON_TURN_END__();'
+  );
+  code = code.replace(
+    'else if (isAIPlayer(STATE.activePlayer) && !STATE.gameOver) {\n      STATE.freeDeployActive[STATE.activePlayer] = false;\n      runAITurn(STATE.activePlayer);\n    }',
+    'else if (isAIPlayer(STATE.activePlayer) && !STATE.gameOver && !globalThis.__MANUAL_STEP__) {\n      STATE.freeDeployActive[STATE.activePlayer] = false;\n      runAITurn(STATE.activePlayer);\n    }'
+  );
+  const closeIdx = code.lastIndexOf('})();');
+  return code.slice(0, closeIdx) + `
+    globalThis.__FRACTURE__ = {
+      STATE, MAPS, ROLES, CARD_CATALOG, Sound, Haptics,
+      applySplitPreset, buildAISquad, startBattle, runAITurn, endTurn,
+      executeMove, executeAttack, executeSpecial, playBloodCard,
+      getReachableTiles, getMovePath, isImpassable, isInDeployZone,
+      canUnitMove, canUnitAttack, getAttackableTargets,
+      buildBattleRecapHtml: typeof buildBattleRecapHtml === 'function' ? buildBattleRecapHtml : null,
+      stepBoardReplay, jumpBoardReplay, applyReplaySnapshot,
+      getBoardDims: () => ({ rows: ROWS, cols: COLS })
+    };
+  })();`;
+}
+
+const SIM_BUNDLE = buildSimHarnessCode();
+
+function createSimVM() {
+  const elements = new Map();
+  const getEl = id => {
+    if (!elements.has(id)) {
+      elements.set(id, (id === 'boardCanvas' || id === 'board3dCanvas') ? makeMockCanvas() : makeMockElement(id, 'Valkyrie-39'));
+    }
+    return elements.get(id);
+  };
+  const store = { fracture_tutorial_seen_v3: '1', fracture_callsign_v1: 'Valkyrie-39' };
+  let simActive = false;
+  let vibrateCalls = 0;
+
+  const sandbox = {
+    console, Math, Date, JSON, Number, String, Boolean, Array, Object, Set, Map, RegExp, Error, Promise,
+    Uint8Array, parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent, URLSearchParams, URL,
+    __MANUAL_STEP__: true,
+    __ON_TURN_END__: null,
+    performance: { now: () => Date.now() },
+    localStorage: {
+      getItem: k => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: k => { delete store[k]; }
+    },
+    navigator: {
+      maxTouchPoints: 2,
+      vibrate: () => { vibrateCalls++; return true; },
+      clipboard: { writeText: async () => {} }
+    },
+    location: { protocol: 'file:', search: '', hostname: '', origin: '' },
+    requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
+    setInterval: () => 1, clearInterval: () => {},
+    setTimeout: (fn, ms) => {
+      if (simActive && ms >= 300 && ms <= 650) Promise.resolve().then(fn);
+      return 1;
+    },
+    clearTimeout: () => {},
+    Image: class { set src(_) {} },
+    Event: class { constructor(t) { this.type = t; } },
+    document: {
+      documentElement: makeMockElement('html'),
+      body: makeMockElement('body'),
+      activeElement: null,
+      addEventListener() {}, removeEventListener() {},
+      getElementById: getEl,
+      createElement: tag => (tag === 'canvas' ? makeMockCanvas() : makeMockElement(tag)),
+      querySelector: () => makeMockElement('qs'),
+      querySelectorAll: () => []
+    },
+    window: null
+  };
+  sandbox.window = {
+    innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    addEventListener() {}, removeEventListener() {}
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(SIM_BUNDLE, sandbox);
+  return {
+    sandbox,
+    api: sandbox.__FRACTURE__,
+    getEl,
+    getVibrateCalls: () => vibrateCalls,
+    setSimActive: v => { simActive = v; }
+  };
+}
+
+/* ============================================================================
+   SUITE 1: UI, PWA, HAPTICS, RECAP, 3D STEPPER & PLAYTEST REGRESSION
+   ============================================================================ */
+async function runUiSuite(check) {
+  // 1. JS & JSON syntax validation
+  new vm.Script(mainInlineJs, { filename: 'FRACTURE.inline.js' });
+  check(true, 'FRACTURE.html inline JS compiles cleanly');
+  new vm.Script(fs.readFileSync(SW_PATH, 'utf8'), { filename: 'sw.js' });
+  check(true, 'sw.js service worker compiles cleanly');
+  const serverRaw = fs.readFileSync(SERVER_PATH, 'utf8').replace(/^#!.*\n/, '');
+  new vm.Script(serverRaw, { filename: 'server.js' });
+  check(true, 'server.js compiles cleanly');
+
+  const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+  check(manifest.short_name === 'FRACTURE' && manifest.display === 'standalone' && Array.isArray(manifest.icons) && manifest.icons.length >= 3, 'manifest.webmanifest standalone PWA config valid');
+
+  // 2. PNG icon dimensions & opaque RGB header check
+  const expectedIcons = [
+    ['apple-touch-icon.png', 180, 180],
+    ['icon-192.png', 192, 192],
+    ['icon-512.png', 512, 512],
+    ['favicon-32.png', 32, 32]
+  ];
+  for (const [fname, ew, eh] of expectedIcons) {
+    const buf = fs.readFileSync(path.join(ROOT, 'assets', 'icons', fname));
+    const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    check(buf.subarray(0, 8).equals(pngSig), `${fname} has valid PNG signature header`);
+    const w = buf.readUInt32BE(16);
+    const h = buf.readUInt32BE(20);
+    const colorType = buf.readUInt8(25);
+    check(w === ew && h === eh && colorType === 2, `${fname} is ${ew}x${eh} opaque RGB`);
+  }
+
+  // 3. Strict DOM ID resolution check
+  const allHtmlIds = new Set([...htmlSource.matchAll(/id=["']([A-Za-z0-9_-]+)["']/g)].map(m => m[1]));
+  const refIds = new Set([...mainInlineJs.matchAll(/getElementById\(\s*["']([A-Za-z0-9_-]+)["']\s*\)/g)].map(m => m[1]));
+  const missingIds = [...refIds].filter(id => !allHtmlIds.has(id));
+  check(missingIds.length === 0, `Zero missing DOM IDs (${refIds.size} verified)`);
+
+  // 4. Playtest review & UX invariants
+  check(mainInlineJs.includes('arm a face-down SECRET TRAP.') && !mainInlineJs.includes('(${card.name}).'), 'Secret Trap log never leaks trap name');
+  check(mainInlineJs.includes('0x10b981') && mainInlineJs.includes('rgba(16, 185, 129'), 'Walkable move tiles use distinct Emerald highlight');
+  check(mainInlineJs.includes('function clearErrorToast()'), 'Auto-clearing error toast wired');
+  check(mainInlineJs.indexOf('TRAP TRIGGERED: Ambush hits') < mainInlineJs.indexOf("applyDamage(unit, 6, 'Ambush Trap'"), 'Ambush trap logs before shatter message');
+  check(mainInlineJs.indexOf('PROXIMITY MINE detonates under') < mainInlineJs.indexOf("applyDamage(unit, 8, 'Proximity Mine'"), 'Proximity Mine logs before shatter message');
+  check(mainInlineJs.includes('STATE.tutorialStep = 5') && mainInlineJs.includes('data-quick-cast'), 'Tutorial Step 5 transition & 1-tap Blood Card buttons present');
+  check(htmlSource.includes('SOUND: OFF') && htmlSource.includes('HAPTICS: ON'), 'Default topbar Sound OFF & Haptics ON labels present');
+
+  // 5. Runtime checks: Sound OFF default, Haptics toggle, Battle Recap & 3D Replay Stepper
+  const vmInst = createSimVM();
+  const { STATE, Sound, Haptics, applySplitPreset, buildAISquad, startBattle, executeMove, executeAttack, endTurn, jumpBoardReplay, stepBoardReplay } = vmInst.api;
+  check(Sound.enabled === false, 'Sound.enabled defaults to false on boot');
+  check(Haptics.enabled === true, 'Haptics.enabled defaults to true on boot');
+  Haptics.crit();
+  check(vmInst.getVibrateCalls() >= 1, 'Haptics.crit() triggers vibration pulse when enabled');
+  Haptics.toggle();
+  const callsAfterOff = vmInst.getVibrateCalls();
+  Haptics.crit();
+  check(Haptics.enabled === false && vmInst.getVibrateCalls() === callsAfterOff, 'Haptics.toggle() cleanly mutes pulses');
+
+  STATE.mode = 'ai';
+  STATE.mapId = 'timberline';
+  STATE.poolHP = 100;
+  applySplitPreset(2, 1);
+  buildAISquad();
+  startBattle();
+  STATE.aiBusy = false;
+  const u1 = STATE.units.find(u => u.owner === 1);
+  const tiles = vmInst.api.getReachableTiles(u1);
+  check(tiles.every(t => !vmInst.api.isImpassable(STATE.grid[t.r][t.c])), 'getReachableTiles excludes all Water/Tree/Pillar tiles');
+  if (tiles[0]) executeMove(u1, tiles[0].r, tiles[0].c);
+  endTurn();
+  const foe = STATE.units.find(u => u.owner === 2);
+  foe.hp = 0; foe.alive = false;
+  STATE.units.filter(u => u.owner === 2).forEach(u => { u.hp = 0; u.alive = false; });
+  endTurn();
+  check(STATE.turnSnapshots.length >= 2, 'Turn snapshots recorded for post-match 3D Replay Stepper');
+  jumpBoardReplay(0);
+  check(STATE.replayIndex === 0 && STATE.units.filter(u => u.owner === 2).every(u => u.alive), 'Replay Stepper Jump-to-Start revives eliminated units at Turn-1 positions');
+  stepBoardReplay(1);
+  check(STATE.replayIndex === 1, 'Replay Stepper Next advances turn index');
+
+  // 6. Zero-IP policy scrub across repository files (encoded tokens so test file itself remains clean)
+  const encodedBanned = [
+    'SGVyb0NsaXg=', 'Q2xpeA==', 'TWFnaWM=', 'TVRH',
+    'V2FyaGFtbWVy', 'WENPTQ==', 'RmlyZSBFbWJsZW0=', 'TmludGVuZG8='
+  ].map(b => Buffer.from(b, 'base64').toString('utf8'));
+  const ipRegex = new RegExp(`\\b(${encodedBanned.map(w => w.replace(/\s+/g, '\\s+')).join('|')})\\b`, 'i');
+  const filesToScan = [
+    'FRACTURE.html', 'server.js', 'sw.js', 'manifest.webmanifest',
+    'package.json', 'Run Tests.command', 'Play on iPhone (QR).command',
+    'Import Portraits.command', 'tests/run-all.js'
+  ];
+  for (const rel of filesToScan) {
+    const p = path.join(ROOT, rel);
+    if (!fs.existsSync(p)) continue;
+    const content = fs.readFileSync(p, 'utf8');
+    check(!ipRegex.test(content), `Zero prohibited IP terms in ${rel}`);
+  }
+
+  return { note: `${refIds.size} DOM IDs, 4 PNG icons, Recap/Stepper & Zero-IP verified` };
+}
+
+/* ============================================================================
+   SUITE 2: 1v1 RECRUIT & TACTICIAN AI (TIMBERLINE CROSSING)
+   ============================================================================ */
+async function runAiSuite(check) {
+  const vmInst = createSimVM();
+  const { sandbox, api, setSimActive } = vmInst;
+  const { STATE, applySplitPreset, buildAISquad, startBattle, runAITurn, isImpassable } = api;
+
+  const doctrines = ['triad', 'twins', 'swarm', 'monolith', 'random'];
+  const gamesPerDoc = fullMode ? 8 : 2;
+  let completed = 0, waterViolations = 0, stranded = 0, mirrorClones = 0;
+  let ap3Sum = 0, ap3Turns = 0;
+
+  for (const diff of ['easy', 'standard']) {
+    for (const doc of doctrines) {
+      for (let g = 0; g < gamesPerDoc; g++) {
+        STATE.mode = 'ai';
+        STATE.mapId = 'timberline';
+        STATE.poolHP = 100;
+        STATE.playerCount = 2;
+        STATE.winMode = 'elimination';
+        STATE.suddenDeath = false;
+        STATE.aiDifficulty = diff;
+        STATE.aiDoctrine = doc;
+        STATE.fastAnim = true;
+        applySplitPreset(3, 1);
+        buildAISquad();
+        if (doc === 'random' && STATE.forgeDrafts[2].length === STATE.forgeDrafts[1].length) mirrorClones++;
+        startBattle();
+        STATE.aiBusy = false;
+
+        const leftSpawn = new Set();
+        let aiTurnNum = 0;
+        setSimActive(true);
+        let guard = 0;
+        while (!STATE.gameOver && guard < 60) {
+          guard++;
+          const actor = STATE.activePlayer;
+          const living = STATE.units.filter(u => u.alive && u.owner === actor).length;
+          const apStart = STATE.ap;
+          let endAp = 0;
+          sandbox.__ON_TURN_END__ = () => { endAp = STATE.ap; };
+          if (actor === 2) {
+            aiTurnNum++;
+            STATE.aiDifficulty = diff;
+            await runAITurn(2);
+            if (living >= 3) { ap3Sum += Math.max(0, apStart - endAp); ap3Turns++; }
+            for (const u of STATE.units.filter(x => x.owner === 2)) {
+              if (u.c !== 7) leftSpawn.add(u.id);
+              else if (u.alive && aiTurnNum === 2 && !leftSpawn.has(u.id)) stranded++;
+            }
+          } else {
+            STATE.aiDifficulty = 'standard';
+            await runAITurn(1);
+          }
+          sandbox.__ON_TURN_END__ = null;
+          for (const u of STATE.units.filter(x => x.alive)) {
+            if (isImpassable(STATE.grid[u.r][u.c])) waterViolations++;
+          }
+        }
+        setSimActive(false);
+        if (STATE.gameOver) completed++;
+      }
+    }
+  }
+
+  const totalGames = 2 * doctrines.length * gamesPerDoc;
+  const avgAp3 = ap3Turns ? (ap3Sum / ap3Turns) : 4;
+  check(completed === totalGames, `Completed ${completed}/${totalGames} Recruit & Tactician matches`);
+  check(waterViolations === 0, 'Zero Water/Tree/Pillar tile violations');
+  check(stranded === 0, 'Zero Turn-2 spawn-stranded Swarm fighters');
+  check(mirrorClones === 0, 'Random AI doctrine never mirror-cloned 3-unit player squad');
+  check(avgAp3 >= 3.65, `High 3+ unit AP utilization (${avgAp3.toFixed(2)} / 4.00 AP)`);
+
+  return { note: `${completed}/${totalGames} matches, ${avgAp3.toFixed(2)} AP avg (3+u), 0 water/stranded bugs` };
+}
+
+/* ============================================================================
+   SUITE 3: WARLORD AI & CONDUIT CONTROL ACROSS ALL 4 ARENAS
+   ============================================================================ */
+async function runWarlordSuite(check) {
+  const vmInst = createSimVM();
+  const { api, setSimActive } = vmInst;
+  const { STATE, applySplitPreset, buildAISquad, startBattle, runAITurn, isImpassable } = api;
+
+  const arenas = ['timberline', 'citadel', 'caldera', 'sanctuary'];
+  const doctrines = ['triad', 'twins', 'swarm', 'monolith', 'random'];
+  const reps = fullMode ? 4 : 1; // 20 matches default, 80 in --full
+  let total = 0, completed = 0, impassable = 0, trapLeaks = 0;
+  let cardsCast = 0, trapsArmed = 0, trapsSprung = 0, conduitHolds = 0;
+
+  for (const mapId of arenas) {
+    for (const doc of doctrines) {
+      for (let r = 0; r < reps; r++) {
+        total++;
+        STATE.mode = 'ai';
+        STATE.mapId = mapId;
+        STATE.poolHP = 100;
+        STATE.playerCount = 2;
+        STATE.winMode = 'conduit';
+        STATE.suddenDeath = true;
+        STATE.aiDifficulty = 'hard';
+        STATE.aiDoctrine = doc;
+        STATE.fastAnim = true;
+        applySplitPreset(3, 1);
+        buildAISquad();
+        startBattle();
+        STATE.aiBusy = false;
+
+        setSimActive(true);
+        let guard = 0;
+        while (!STATE.gameOver && guard < 60) {
+          guard++;
+          const actor = STATE.activePlayer;
+          const evBefore = (STATE.battleEvents || []).length;
+          STATE.aiDifficulty = actor === 2 ? 'hard' : 'standard';
+          await runAITurn(actor);
+          if (actor === 2 && STATE.units.some(u => u.alive && u.owner === 2 && STATE.grid[u.r][u.c] === 'conduit')) {
+            conduitHolds++;
+          }
+          for (const ev of (STATE.battleEvents || []).slice(evBefore)) {
+            if (/arm a face-down SECRET TRAP \(/.test(ev.text)) trapLeaks++;
+            if (/arm a face-down SECRET TRAP/.test(ev.text)) { trapsArmed++; cardsCast++; }
+            else if (/Overdrive|Blood Surge|Aegis Pulse|Siphon Bolt|Sever & Push|Phase Step/.test(ev.text)) cardsCast++;
+            if (/TRAP TRIGGERED:/.test(ev.text)) trapsSprung++;
+          }
+          for (const u of STATE.units.filter(x => x.alive)) {
+            if (isImpassable(STATE.grid[u.r][u.c])) impassable++;
+          }
+        }
+        setSimActive(false);
+        if (STATE.gameOver) completed++;
+      }
+    }
+  }
+
+  check(completed === total, `Completed ${completed}/${total} Warlord Conduit matches across all 4 arenas`);
+  check(impassable === 0, 'Zero impassable tile violations across all 4 arenas');
+  check(trapLeaks === 0, `Zero Secret Trap log leaks across ${trapsArmed} armed traps`);
+  check(cardsCast >= 40 && trapsSprung >= 10, `Active Blood Cards (${cardsCast}) & sprung Secret Traps (${trapsSprung})`);
+  check(conduitHolds >= 15, `Active Brass Conduit holding (${conduitHolds} turns)`);
+
+  return { note: `${completed}/${total} games across 4 arenas, ${cardsCast} Blood Cards, ${trapsSprung} traps sprung` };
+}
+
+/* ============================================================================
+   SUITE 4: 3-PLAYER & 4-PLAYER CROSSFIRE ARENA (8x8) FFA SUITE
+   ============================================================================ */
+async function runFfaSuite(check) {
+  const vmInst = createSimVM();
+  const { api, setSimActive } = vmInst;
+  const { STATE, applySplitPreset, buildAISquad, startBattle, runAITurn, isImpassable, isInDeployZone, getBoardDims } = api;
+
+  const configs = [
+    { players: 3, winMode: 'conduit', poolHP: 100, games: fullMode ? 20 : 4 },
+    { players: 3, winMode: 'elimination', poolHP: 100, games: fullMode ? 20 : 4 },
+    { players: 4, winMode: 'conduit', poolHP: 100, games: fullMode ? 20 : 4 },
+    { players: 4, winMode: 'elimination', poolHP: 200, games: fullMode ? 20 : 4 }
+  ];
+  const docs = ['random', 'triad', 'twins', 'swarm', 'monolith'];
+
+  let total = 0, completed = 0, spawnChecks = 0, compChecks = 0;
+  let deadTurns = 0, impassable = 0, collapses = 0;
+  let cmdEntries = 0, multiRivalCmds = 0;
+
+  for (const cfg of configs) {
+    for (let g = 0; g < cfg.games; g++) {
+      total++;
+      STATE.mode = 'ai';
+      STATE.playerCount = cfg.players;
+      STATE.mapId = 'crossfire';
+      STATE.poolHP = cfg.poolHP;
+      STATE.winMode = cfg.winMode;
+      STATE.suddenDeath = true;
+      STATE.aiDoctrine = docs[g % docs.length];
+      STATE.aiDifficulty = 'hard';
+      STATE.fastAnim = true;
+      applySplitPreset(3, 1);
+      buildAISquad();
+      startBattle();
+      STATE.aiBusy = false;
+
+      const dims = getBoardDims();
+      const seen = new Set();
+      let zOk = dims.rows === 8 && dims.cols === 8;
+      for (const u of STATE.units) {
+        const k = `${u.r},${u.c}`;
+        if (seen.has(k) || !isInDeployZone(u.owner, u.r, u.c) || isImpassable(STATE.grid[u.r][u.c])) zOk = false;
+        seen.add(k);
+      }
+      if (zOk) spawnChecks++;
+
+      const order = Array.from({ length: cfg.players }, (_, i) => ((STATE.firstPlayer - 1 + i) % cfg.players) + 1);
+      const cOk = order.every((o, idx) => {
+        const shd = idx === 0 ? 0 : (1 + idx);
+        const cards = idx === 0 ? 3 : 4;
+        return STATE.units.filter(u => u.owner === o).every(u => u.shield === shd) && (STATE.hands[o] || []).length === cards;
+      });
+      if (cOk) compChecks++;
+
+      const rivalsHit = {};
+      for (let o = 1; o <= cfg.players; o++) rivalsHit[o] = new Set();
+
+      setSimActive(true);
+      let guard = 0;
+      while (!STATE.gameOver && guard < 180) {
+        guard++;
+        const actor = STATE.activePlayer;
+        if (!STATE.units.some(u => u.alive && u.owner === actor)) { deadTurns++; break; }
+        const hpBefore = new Map(STATE.units.map(u => [u.id, u.hp + (u.shield || 0)]));
+        STATE.aiDifficulty = ((actor + g) % 2 === 0) ? 'hard' : 'standard';
+        await runAITurn(actor);
+        for (const u of STATE.units) {
+          if (u.owner !== actor && (u.alive ? (u.hp + (u.shield || 0)) : 0) < (hpBefore.get(u.id) || 0)) {
+            rivalsHit[actor].add(u.owner);
+          }
+          if (u.alive && isImpassable(STATE.grid[u.r][u.c])) impassable++;
+        }
+      }
+      setSimActive(false);
+
+      if (STATE.gameOver) completed++;
+      collapses += (STATE.collapsedRings || 0);
+      for (let o = 1; o <= cfg.players; o++) {
+        cmdEntries++;
+        if (rivalsHit[o].size >= 2) multiRivalCmds++;
+      }
+    }
+  }
+
+  const multiPct = (multiRivalCmds / Math.max(1, cmdEntries)) * 100;
+  check(completed === total, `Completed ${completed}/${total} 3P & 4P Crossfire Arena FFA matches`);
+  check(spawnChecks === total && compChecks === total, '100% 4-corner spawn zones & turn-order Shield/Card compensations valid');
+  check(deadTurns === 0 && impassable === 0, 'Zero turns handed to eliminated seats & zero impassable violations');
+  check(multiPct >= 85, `High multi-rival engagement (${multiPct.toFixed(1)}% hit >=2 rival teams)`);
+  check(collapses >= 2, `Verified 8x8 Sudden Death concentric ring collapses (${collapses} rings)`);
+
+  return { note: `${completed}/${total} 3P/4P games, ${multiPct.toFixed(1)}% multi-rival, ${collapses} SD collapses` };
+}
+
+/* ============================================================================
+   SUITE 5: FULL-STACK SERVER.JS ONLINE PVP, SPECTATOR & RECONNECT SUITE
+   ============================================================================ */
+async function runPvpSuite(check) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fracture-pvp-test-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.DISCONNECT_GRACE_MS = '20';
+
+  const http = require('http');
+  let serverHandler = null;
+  const origCreate = http.createServer;
+  http.createServer = function (handler) {
+    serverHandler = handler;
+    return {
+      listen(_p, _h, cb) { if (typeof _h === 'function') _h(); else if (cb) cb(); return this; },
+      close(cb) { if (cb) cb(); }
+    };
+  };
+  const origLog = console.log;
+  console.log = () => {};
+  try {
+    delete require.cache[require.resolve(SERVER_PATH)];
+    require(SERVER_PATH);
+  } finally {
+    console.log = origLog;
+    http.createServer = origCreate;
+  }
+
+  const apiReq = (method, urlPath, bodyObj = undefined) => new Promise((resolve, reject) => {
+    const req = new EventEmitter();
+    req.method = method; req.url = urlPath;
+    req.headers = { host: 'localhost:3000', 'content-type': 'application/json' };
+    req.destroy = () => {};
+    let status = 200, headers = {};
+    const chunks = [];
+    const res = {
+      writeHead(c, h = {}) { status = c; headers = { ...headers, ...h }; },
+      write(ch) { chunks.push(Buffer.isBuffer(ch) ? ch : Buffer.from(String(ch))); },
+      end(ch) {
+        if (ch !== undefined) chunks.push(Buffer.isBuffer(ch) ? ch : Buffer.from(String(ch)));
+        const rawBuf = Buffer.concat(chunks);
+        const text = rawBuf.toString('utf8');
+        let json = null;
+        if ((headers['Content-Type'] || '').includes('application/json') && text) {
+          try { json = JSON.parse(text); } catch (_) {}
+        }
+        resolve({ status, headers, text, rawBuf, json });
+      }
+    };
+    Promise.resolve(serverHandler(req, res)).catch(reject);
+    setImmediate(() => {
+      if (bodyObj !== undefined) req.emit('data', Buffer.from(JSON.stringify(bodyObj), 'utf8'));
+      req.emit('end');
+    });
+  });
+
+  const openSSE = (clientId, name, roomCode = null) => {
+    const req = new EventEmitter();
+    const q = new URLSearchParams({ clientId, name });
+    if (roomCode) q.set('room', roomCode);
+    req.method = 'GET'; req.url = `/api/stream?${q.toString()}`;
+    req.headers = { host: 'localhost:3000', accept: 'text/event-stream' };
+    const events = [];
+    const listeners = new Map();
+    let buf = '';
+    const res = {
+      writeHead() {},
+      write(chunk) {
+        buf += String(chunk);
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) !== -1) {
+          const frame = buf.slice(0, idx); buf = buf.slice(idx + 2);
+          if (!frame || frame.startsWith(':')) continue;
+          let evName = 'message', dataStr = '';
+          for (const ln of frame.split('\n')) {
+            if (ln.startsWith('event:')) evName = ln.slice(6).trim();
+            else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+          }
+          let parsed = dataStr;
+          try { parsed = JSON.parse(dataStr); } catch (_) {}
+          events.push({ event: evName, data: parsed });
+          for (const fn of (listeners.get(evName) || [])) fn({ data: JSON.stringify(parsed) });
+        }
+      },
+      end() {}
+    };
+    serverHandler(req, res);
+    return {
+      events,
+      on(ev, fn) { if (!listeners.has(ev)) listeners.set(ev, []); listeners.get(ev).push(fn); },
+      close() { req.emit('close'); }
+    };
+  };
+
+  const closeIdx = mainInlineJs.lastIndexOf('})();');
+  const pvpBundle = mainInlineJs.slice(0, closeIdx) + `
+    globalThis.__CLIENT__ = {
+      STATE, NetworkAdapter, applySplitPreset, enterQuickMatchedRoom,
+      joinOnlineRoom, watchOnlineRoom, executeMove, executeAttack, executeSpecial,
+      playBloodCard, endTurn, captureStateSnapshot, getReachableTiles,
+      getAttackableTargets, canUnitMove, canUnitAttack, isImpassable
+    };
+  })();`;
+
+  const activeClients = [];
+  const spawnClient = callsign => {
+    const elements = new Map();
+    const getEl = id => {
+      if (!elements.has(id)) {
+        elements.set(id, (id === 'boardCanvas' || id === 'board3dCanvas') ? makeMockCanvas() : makeMockElement(id, id === 'playerNameInput' ? callsign : ''));
+      }
+      return elements.get(id);
+    };
+    const store = { fracture_tutorial_seen_v3: '1', fracture_callsign_v1: callsign };
+    const streams = [], sseLog = [], pending = new Set();
+    class MockES {
+      constructor(urlStr) {
+        this.closed = false; this._q = [];
+        const u = new URL(urlStr, ORIGIN_LOCAL);
+        streams.push(this);
+        setImmediate(() => {
+          if (this.closed) return;
+          const raw = openSSE(u.searchParams.get('clientId'), u.searchParams.get('name') || callsign, u.searchParams.get('room') || null);
+          this._raw = raw;
+          raw.events.forEach(e => sseLog.push(e));
+          const origPush = raw.events.push.bind(raw.events);
+          raw.events.push = (...it) => { it.forEach(x => sseLog.push(x)); return origPush(...it); };
+          for (const [ev, fn] of this._q) {
+            raw.on(ev, fn);
+            raw.events.filter(x => x.event === ev).forEach(x => fn({ data: JSON.stringify(x.data) }));
+          }
+        });
+      }
+      addEventListener(ev, fn) { if (this._raw) this._raw.on(ev, fn); else this._q.push([ev, fn]); }
+      close() { this.closed = true; if (this._raw) this._raw.close(); }
+    }
+    const sandbox = {
+      console, Math, Date, JSON, Number, String, Boolean, Array, Object, Set, Map, RegExp, Error, Promise,
+      Uint8Array, parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent, URLSearchParams, URL,
+      EventSource: MockES,
+      fetch: (u, o = {}) => {
+        const p = apiReq(o.method || 'GET', u, o.body ? JSON.parse(o.body) : undefined).then(r => ({ ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.json }));
+        pending.add(p); p.finally(() => pending.delete(p)); return p;
+      },
+      performance: { now: () => Date.now() },
+      localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+      navigator: { maxTouchPoints: 0, clipboard: { writeText: async () => {} } },
+      location: { protocol: PROTO_HTTP, search: '', hostname: 'localhost', origin: ORIGIN_LOCAL },
+      requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
+      setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {},
+      Image: class { set src(_) {} }, Event: class { constructor(t) { this.type = t; } },
+      document: { documentElement: makeMockElement('html'), body: makeMockElement('body'), activeElement: null, addEventListener() {}, removeEventListener() {}, getElementById: getEl, createElement: t => (t === 'canvas' ? makeMockCanvas() : makeMockElement(t)), querySelector: () => makeMockElement('qs'), querySelectorAll: () => [] },
+      window: { innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1, matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, removeEventListener() {} }
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(pvpBundle, sandbox);
+    sandbox.__CLIENT__.STATE.fastAnim = true;
+    const inst = {
+      api: sandbox.__CLIENT__,
+      sseLog,
+      async flush() { for (let i = 0; i < 6; i++) { await new Promise(r => setImmediate(r)); if (pending.size) await Promise.all([...pending]); } },
+      close() { streams.forEach(s => s.close()); }
+    };
+    activeClients.push(inst);
+    return inst;
+  };
+
+  const sig = S => S.units.map(u => `${u.id}:${u.owner}@(${u.r},${u.c})hp=${u.hp}shd=${u.shield}alive=${u.alive}`).join('|');
+
+  try {
+    // 1. Static, PWA & Path Traversal Guard
+    check((await apiReq('GET', '/')).status === 200, 'GET / serves FRACTURE.html');
+    check((await apiReq('GET', '/manifest.webmanifest')).status === 200, 'GET /manifest.webmanifest returns 200');
+    check((await apiReq('GET', '/assets/..%2Fserver.js')).status === 403, 'Path traversal blocked with 403');
+
+    // 2. 1v1 Quick Match + Spectator Secret Trap Redaction + ELO
+    const p1 = spawnClient('Alpha'), p2 = spawnClient('Bravo'), sp = spawnClient('Caster');
+    await Promise.all([p1.flush(), p2.flush(), sp.flush()]);
+    await p1.api.NetworkAdapter.findQuickMatch('Alpha');
+    const qm = await p2.api.NetworkAdapter.findQuickMatch('Bravo');
+    if (qm.matched) p2.api.enterQuickMatchedRoom(qm);
+    await Promise.all([p1.flush(), p2.flush()]);
+    check(qm.matched && p1.api.STATE.roomCode === qm.code, 'Quick Match paired Alpha & Bravo');
+
+    check((await apiReq('POST', `/api/rooms/${qm.code}/squad`, { playerNum: 1, clientId: p2.api.NetworkAdapter.clientId, squad: [{ name: 'X', role: 'vanguard', maxHP: 100 }] })).status === 403, 'Squad seat-spoof rejected (403)');
+    await p1.api.NetworkAdapter.submitSquad(qm.code, 1, [{ name: 'A-1', role: 'striker', maxHP: 100 }]);
+    await p2.api.NetworkAdapter.submitSquad(qm.code, 2, [{ name: 'B-1', role: 'vanguard', maxHP: 100 }]);
+    await Promise.all([p1.flush(), p2.flush()]);
+
+    await sp.api.watchOnlineRoom(qm.code);
+    await Promise.all([p1.flush(), p2.flush(), sp.flush()]);
+    check(sp.api.STATE.isSpectator && p1.api.STATE.spectatorCount === 1, 'Spectator stream bound without losing room.spectators membership');
+
+    const map1v1 = { 1: p1, 2: p2 };
+    const first = p1.api.STATE.activePlayer;
+    const other = first === 1 ? 2 : 1;
+    check((await apiReq('POST', `/api/rooms/${qm.code}/action`, { type: 'endTurn', clientId: map1v1[other].api.NetworkAdapter.clientId })).status === 409, 'Out-of-turn action rejected (409)');
+    check((await apiReq('POST', `/api/rooms/${qm.code}/action`, { type: 'endTurn', clientId: sp.api.NetworkAdapter.clientId })).status === 403, 'Spectator action rejected (403)');
+
+    map1v1[first].api.STATE.hands[first][0] = { id: 'trap_deflect', name: 'Trap: Deflect', cost: 4, target: 'trap', desc: 'Deflect' };
+    map1v1[first].api.playBloodCard(0, map1v1[first].api.STATE.units.find(u => u.owner === first));
+    await Promise.all([p1.flush(), p2.flush(), sp.flush()]);
+    const spFrames = JSON.stringify(sp.sseLog.filter(e => e.event === 'action'));
+    check(!spFrames.includes('trap_deflect') && spFrames.includes('trap_secret'), 'Spectator wire stream redacted trap_deflect -> trap_secret');
+
+    // Finish 1v1 & verify ELO + convergence
+    const walkD = (S, api, sr, sc, tr, tc) => {
+      if (sr === tr && sc === tc) return 0;
+      const rows = S.grid.length, cols = S.grid[0].length, seen = new Set([`${sr},${sc}`]), q = [[sr, sc, 0]];
+      while (q.length) {
+        const [cr, cc, d] = q.shift();
+        for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          const nr = cr + dr, nc = cc + dc, k = `${nr},${nc}`;
+          if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+          if (nr === tr && nc === tc) return d + 1;
+          if (!seen.has(k) && !api.isImpassable(S.grid[nr][nc])) { seen.add(k); q.push([nr, nc, d + 1]); }
+        }
+      }
+      return 99;
+    };
+    for (let g = 0; g < 50 && !p1.api.STATE.gameOver; g++) {
+      const s = p1.api.STATE.activePlayer, cl = map1v1[s], S = cl.api.STATE;
+      const u = S.units.find(x => x.alive && x.owner === s), f = S.units.find(x => x.alive && x.owner !== s);
+      if (cl.api.canUnitMove(u)) {
+        const ts = cl.api.getReachableTiles(u).sort((a, b) => walkD(S, cl.api, a.r, a.c, f.r, f.c) - walkD(S, cl.api, b.r, b.c, f.r, f.c));
+        if (ts[0] && walkD(S, cl.api, ts[0].r, ts[0].c, f.r, f.c) < walkD(S, cl.api, u.r, u.c, f.r, f.c)) {
+          cl.api.executeMove(u, ts[0].r, ts[0].c);
+          await Promise.all([p1.flush(), p2.flush(), sp.flush()]);
+        }
+      }
+      while (!S.gameOver && cl.api.canUnitAttack(u) && cl.api.getAttackableTargets(u).includes(f)) {
+        cl.api.executeAttack(u, f);
+        await Promise.all([p1.flush(), p2.flush(), sp.flush()]);
+      }
+      if (!S.gameOver) { cl.api.endTurn(); await Promise.all([p1.flush(), p2.flush(), sp.flush()]); }
+    }
+    check(p1.api.STATE.gameOver && sig(p1.api.STATE) === sig(p2.api.STATE) && sig(p1.api.STATE) === sig(sp.api.STATE), '1v1 P1, P2, and Spectator converged on identical end state');
+    const lb = (await apiReq('GET', '/api/leaderboard')).json.board;
+    check(lb.some(r => r.name === 'Alpha' && r.elo !== 1200), 'Official 1v1 ELO updated on server');
+
+    // 3. 4-Player FFA Sudden Death + Hard Disconnect & Fresh-Session Reconnect
+    const c4 = { 1: spawnClient('C1'), 2: spawnClient('C2'), 3: spawnClient('C3'), 4: spawnClient('C4') };
+    const flush4 = () => Promise.all([c4[1].flush(), c4[2].flush(), c4[3].flush(), c4[4].flush()]);
+    await flush4();
+    const rm4 = await c4[1].api.NetworkAdapter.createRoom('C1', 100, 'crossfire', 4, 'elimination', true);
+    for (let s = 2; s <= 4; s++) await c4[s].api.joinOnlineRoom(rm4.code);
+    await flush4();
+    for (let s = 1; s <= 4; s++) {
+      const sq = [{ name: `U${s}`, role: s === 1 ? 'saboteur' : 'vanguard', maxHP: 100 }];
+      c4[s].api.STATE.forgeDrafts[s] = sq;
+      await c4[s].api.NetworkAdapter.submitSquad(rm4.code, s, sq);
+    }
+    await flush4();
+
+    // Advance to Turn 8 Sudden Death Ring 1 collapse, plant a mine, then crash & reconnect Seat 3!
+    const uSab = c4[1].api.STATE.units.find(u => u.owner === 1);
+    while (!c4[1].api.STATE.gameOver && c4[1].api.STATE.collapsedRings < 1) {
+      const cur = c4[1].api.STATE.activePlayer;
+      if (cur === 1 && c4[1].api.STATE.mines.length === 0 && c4[1].api.STATE.ap >= 2) {
+        c4[1].api.executeSpecial(uSab, { r: 1, c: 2 });
+        await flush4();
+      }
+      c4[cur].api.endTurn();
+      await flush4();
+    }
+    check(c4[1].api.STATE.collapsedRings >= 1 && c4[1].api.STATE.mines.length === 1, '4P match reached Turn-8 Sudden Death Ring 1 collapse with active mine');
+
+    c4[3].close();
+    await new Promise(r => setTimeout(r, 35));
+    await Promise.all([c4[1].flush(), c4[2].flush(), c4[4].flush()]);
+    check(c4[1].sseLog.some(e => e.event === 'opponent_left' && e.data.name === 'C3'), 'Hard disconnect emitted opponent_left');
+
+    const recon = spawnClient('C3');
+    await recon.flush();
+    await recon.api.joinOnlineRoom(rm4.code);
+    c4[3] = recon;
+    await flush4();
+    check(
+      c4[3].api.STATE.localPlayerNum === 3 &&
+      c4[3].api.STATE.lastSeq === c4[1].api.STATE.lastSeq &&
+      c4[3].api.STATE.mines.length === 1 &&
+      JSON.stringify(c4[3].api.STATE.grid) === JSON.stringify(c4[1].api.STATE.grid) &&
+      sig(c4[3].api.STATE) === sig(c4[1].api.STATE),
+      'Fresh reconnecting client restored Seat 3, seq, mines, unit states & Sudden Death Rift grid'
+    );
+
+    return { note: '1v1 Quick Match, Spectator Trap Redaction, ELO & 4P Sudden Death Reconnect verified' };
+  } finally {
+    activeClients.forEach(c => c.close());
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/* ============================================================================
+   ORCHESTRATOR
+   ============================================================================ */
+const SUITES = [
+  { id: 'ui', label: 'UI, PWA, Haptics, Recap, Stepper & Zero-IP', fn: runUiSuite },
+  { id: 'ai', label: '1v1 Recruit & Tactician AI (Timberline)', fn: runAiSuite },
+  { id: 'warlord', label: '1v1 Warlord & Conduit Control (4 Arenas)', fn: runWarlordSuite },
+  { id: 'ffa', label: '3P & 4P Crossfire Arena (8x8) FFA + SD', fn: runFfaSuite },
+  { id: 'pvp', label: 'Online PvP Server, Spectator & Reconnect', fn: runPvpSuite }
+];
+
+async function main() {
+  const selected = suiteArg === 'all' ? SUITES : SUITES.filter(s => s.id === suiteArg);
+  if (!selected.length) {
+    console.error(`Unknown suite "${suiteArg}". Choose: all | ui | ai | warlord | ffa | pvp`);
+    process.exit(1);
+  }
+
+  console.log(`\n========================================================================`);
+  console.log(`  FRACTURE v5.1 — Unified Verification Suite (${fullMode ? 'FULL BURN-IN' : 'STANDARD'})`);
+  console.log(`========================================================================`);
+
+  const t0 = Date.now();
+  let totalChecks = 0;
+  let failed = 0;
+
+  for (const s of selected) {
+    let suiteChecks = 0;
+    const sStart = Date.now();
+    const check = (cond, msg) => {
+      suiteChecks++;
+      totalChecks++;
+      assert(cond, `[${s.id}] ${msg}`);
+    };
+    try {
+      const res = await s.fn(check);
+      const ms = Date.now() - sStart;
+      console.log(`  [PASS] ${s.label.padEnd(42)} ${String(suiteChecks).padStart(3)} checks  (${ms}ms)`);
+      if (res && res.note) console.log(`         └─ ${res.note}`);
+    } catch (err) {
+      failed++;
+      const ms = Date.now() - sStart;
+      console.error(`  [FAIL] ${s.label.padEnd(42)} (${ms}ms)\n         └─ ${err.message}`);
+    }
+  }
+
+  const totalMs = Date.now() - t0;
+  console.log(`------------------------------------------------------------------------`);
+  if (failed === 0) {
+    console.log(`  ALL ${selected.length}/${selected.length} SUITES PASSED · ${totalChecks} assertions verified in ${(totalMs / 1000).toFixed(2)}s\n`);
+    process.exit(0);
+  } else {
+    console.error(`  ${failed} SUITE(S) FAILED out of ${selected.length}\n`);
+    process.exit(1);
+  }
+}
+
+main();

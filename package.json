@@ -1,10 +1,17 @@
 {
   "name": "fracture-game",
-  "version": "1.0.0",
-  "description": "FRACTURE — Tactical HP-Pool Online Wargame with ELO Leaderboard & Live Chat",
+  "version": "5.1.0",
+  "description": "FRACTURE — 3D Tactical HP-Pool Online Wargame with ELO Leaderboard, Spectator Mode & Live Chat",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node tests/run-all.js",
+    "test:full": "node tests/run-all.js --full",
+    "test:ui": "node tests/run-all.js --suite=ui",
+    "test:ai": "node tests/run-all.js --suite=ai",
+    "test:warlord": "node tests/run-all.js --suite=warlord",
+    "test:ffa": "node tests/run-all.js --suite=ffa",
+    "test:pvp": "node tests/run-all.js --suite=pvp"
   },
   "engines": {
     "node": ">=18.0.0"
