@@ -307,6 +307,55 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Serve PWA Web App Manifest, Service Worker, and root iOS Apple Touch Icons
+  if (req.method === 'GET' && (pathname === '/manifest.webmanifest' || pathname === '/manifest.json')) {
+    try {
+      const mf = fs.readFileSync(path.join(DIR, 'manifest.webmanifest'), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(mf);
+    } catch (_) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Manifest not found');
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/sw.js') {
+    try {
+      const sw = fs.readFileSync(path.join(DIR, 'sw.js'), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(sw);
+    } catch (_) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Service worker not found');
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && /^\/apple-touch-icon(-precomposed|-\d+x\d+)?\.png$/i.test(pathname)) {
+    try {
+      const iconBuf = fs.readFileSync(path.join(DIR, 'assets', 'icons', 'apple-touch-icon.png'));
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' });
+      res.end(iconBuf);
+    } catch (_) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Icon not found');
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && (pathname === '/favicon.ico' || pathname === '/favicon.png')) {
+    try {
+      const favBuf = fs.readFileSync(path.join(DIR, 'assets', 'icons', 'favicon-32.png'));
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' });
+      res.end(favBuf);
+    } catch (_) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Favicon not found');
+    }
+    return;
+  }
+
   // Serve static artwork, textures, audio & vendor scripts from /assets/*
   if (req.method === 'GET' && pathname.startsWith('/assets/')) {
     const assetsRoot = path.join(DIR, 'assets');

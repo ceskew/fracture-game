@@ -2,10 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>FRACTURE v5.1 — 3D Tactical HP-Pool Wargame</title>
 <meta name="description" content="Free browser 3D WebGL tactical wargame optimized for cell phones, laptops, and desktops. Features a lit 3D tabletop arena, dynamic Conduit & Rift point-lights, sculpted miniatures & HD-2D standees, rolling 3D dice, Split Duel Forecasts, and Online PvP." />
-<meta name="theme-color" content="#0c0e13" />
+<meta name="theme-color" content="#141821" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="FRACTURE" />
+<meta name="application-name" content="FRACTURE" />
+<meta name="format-detection" content="telephone=no" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32.png" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="FRACTURE" />
 <meta property="og:url" content="https://fracture-online.onrender.com" />
@@ -46,7 +55,7 @@
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
     height: 100%;
     background: var(--bg);
@@ -54,7 +63,10 @@
     font-family: var(--font-sans);
     font-size: 14px;
     overflow: hidden;
+    overscroll-behavior: none;
     user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   button {
@@ -67,6 +79,7 @@
     cursor: pointer;
     font-weight: 600;
     font-size: 13px;
+    touch-action: manipulation;
     transition: background 0.15s, border-color 0.15s, transform 0.08s;
   }
   button:hover:not(:disabled) {
@@ -93,7 +106,7 @@
     color: var(--brass);
   }
 
-  input, select {
+  input, select, textarea {
     font-family: inherit;
     background: #0f131b;
     border: 1px solid var(--border);
@@ -101,17 +114,20 @@
     border-radius: 6px;
     padding: 6px 10px;
     font-size: 13px;
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
   }
-  input:focus, select:focus { outline: none; border-color: var(--brass); }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brass); }
 
-  /* APP SHELL */
+  /* APP SHELL (seamless topbar bleed behind iPhone Dynamic Island / status bar) */
   .app {
     display: flex;
     flex-direction: column;
     height: 100vh;
     height: 100dvh;
     width: 100%;
-    padding-top: env(safe-area-inset-top, 0px);
+    padding-top: 0;
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -119,17 +135,25 @@
 
   /* HEADER */
   .topbar {
-    min-height: 48px;
+    min-height: calc(48px + env(safe-area-inset-top, 0px));
     background: var(--panel);
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 5px 12px;
+    padding: calc(5px + env(safe-area-inset-top, 0px)) 12px 5px 12px;
     gap: 8px;
     flex-shrink: 0;
     position: relative;
     z-index: 30;
+  }
+  html.pwa-standalone .topbar,
+  @media all and (display-mode: standalone) {
+    .topbar { padding-top: calc(6px + env(safe-area-inset-top, 0px)) !important; }
+  }
+  .overlay {
+    padding-top: max(14px, env(safe-area-inset-top, 14px));
+    padding-bottom: max(14px, env(safe-area-inset-bottom, 14px));
   }
   .brand {
     display: flex;
@@ -1134,7 +1158,7 @@
   @media (max-width: 920px) {
     input, select { font-size: 16px; }
     .brand-sub, .kbd-hint, #wideBoardBtn, #netStatusPill { display: none !important; }
-    .topbar { min-height: 44px; flex-wrap: wrap; padding: 5px 8px; gap: 5px; }
+    .topbar { min-height: calc(44px + env(safe-area-inset-top, 0px)); flex-wrap: wrap; padding: calc(5px + env(safe-area-inset-top, 0px)) 8px 5px 8px; gap: 5px; }
     .brand-title { font-size: 13.5px; letter-spacing: 0.1em; }
     .brand-mark { width: 18px; height: 18px; }
     .brand-mark span { width: 6px; height: 6px; }
@@ -10215,12 +10239,12 @@
   const CHANGELOG = [
     {
       ver: 'v5.1',
-      tag: 'PHONE, DESKTOP & BLOOD UX',
-      title: 'Cell Phone & Desktop Optimization, Guided Blood Hands & iPhone QR Launcher',
+      tag: 'PHONE, DESKTOP & PWA',
+      title: 'Cell Phone & Desktop Optimization, Guided Blood Hands, QR Launcher & Fullscreen iOS App',
       items: [
         'Adaptive Cell Phone & Desktop Engine: Mobile GPU profiling (1.65x DPR cap, 1024 shadows, 30fps idle battery-saver, background tab pause), exact horizontal + vertical aspect-ratio 3D camera fit, 2-finger pinch-to-zoom, 4-tab single-screen phone command dock (Unit, Cards, Squads, Log), and Desktop Wide Arena [F] + clutter-free ☰ MENU header.',
         'Guided Blood Hand Redesign: Every Blood Card now shows a clear 0-AP Type Badge, live Who-Pays HP preview (e.g., AEGIS 30→25 HP), plain-English availability, auto-payer selection, a 1-Tap Guided Cast & Enemy Target Bar right above your hand, celebratory on-board toasts, and a ? HOW IT WORKS quick guide.',
-        'Instant iPhone QR & Mobile Link Launcher (📱 PHONE QR): Scan a crisp in-game QR code from the Lobby or ☰ MENU to open FRACTURE on your iPhone over Home Wi-Fi or Live Cloud URL—automatically embedding ?room=CODE when hosting an Online PvP room.'
+        'Fullscreen iPhone Home Screen App & QR Launcher (📱 PHONE QR): Custom obsidian-and-brass FRACTURE iOS icon, Web App Manifest + Service Worker, seamless Dynamic Island / safe-area topbar bleed, and in-game QR codes for Home Wi-Fi or Live Cloud URL with automatic ?room=CODE match deep-links.'
       ]
     },
     {
@@ -10670,8 +10694,19 @@
       ? `<div style="margin-top:8px; font-family:var(--font-mono); font-size:11px; color:var(--good);">✓ Includes Room <strong>${STATE.roomCode}</strong> — scanning joins your match automatically!</div>`
       : '';
 
+    const standaloneNow = isStandaloneApp();
+    const homeScreenGuideHtml = standaloneNow
+      ? `<div style="margin-top:10px; padding:7px 11px; border-radius:7px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.38); font-family:var(--font-mono); font-size:11px; color:var(--good);">✓ FULLSCREEN HOME SCREEN APP ACTIVE</div>`
+      : `<div style="margin-top:11px; width:100%; max-width:340px; display:flex; align-items:center; gap:10px; text-align:left; padding:8px 10px; border-radius:8px; background:#0f141e; border:1px solid var(--border);">
+           <img src="/apple-touch-icon.png" alt="FRACTURE Icon" width="40" height="40" style="border-radius:9px; flex-shrink:0; border:1px solid rgba(212,163,89,0.45);" onerror="this.style.display='none'" />
+           <div style="font-size:11.5px; line-height:1.38; color:var(--muted);">
+             <strong style="color:var(--ink); display:block; margin-bottom:2px;">📲 Save Fullscreen App to Home Screen</strong>
+             In Safari, tap <strong>Share [↑]</strong> → <strong>Add to Home Screen</strong> to launch fullscreen with your custom FRACTURE icon.
+           </div>
+         </div>`;
+
     showModal(
-      '📱 OPEN FRACTURE ON IPHONE',
+      '📱 OPEN & INSTALL ON IPHONE',
       'Point your iPhone Camera at this QR code and tap the yellow banner:',
       [
         {
@@ -10691,11 +10726,36 @@
         ${qrSvg}
         <div style="margin-top:10px; padding:6px 10px; border-radius:6px; background:#0b0f17; border:1px solid var(--border); font-family:var(--font-mono); font-size:11.5px; color:var(--brass); word-break:break-all;">${targetUrl}</div>
         ${roomBadgeHtml}
+        ${homeScreenGuideHtml}
       </div>`
     );
     document.getElementById('qrTabWifi')?.addEventListener('click', () => { Sound.click(); openPhoneQrLauncher(true); });
     document.getElementById('qrTabCloud')?.addEventListener('click', () => { Sound.click(); openPhoneQrLauncher(false); });
   }
+
+  function isStandaloneApp() {
+    try {
+      return Boolean((window.navigator && window.navigator.standalone) || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function initPwaSupport() {
+    const syncStandalone = () => {
+      document.documentElement.classList.toggle('pwa-standalone', isStandaloneApp());
+    };
+    syncStandalone();
+    try {
+      window.matchMedia?.('(display-mode: standalone)')?.addEventListener?.('change', syncStandalone);
+    } catch (_) {}
+    if ('serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.startsWith('ht')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
+  }
+  initPwaSupport();
 
   document.getElementById('phoneQrBtn')?.addEventListener('click', () => { Sound.click(); openPhoneQrLauncher(); });
   document.getElementById('lobbyQrBtn')?.addEventListener('click', () => { Sound.click(); openPhoneQrLauncher(); });

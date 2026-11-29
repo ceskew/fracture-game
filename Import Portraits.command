@@ -12,7 +12,9 @@ import subprocess
 
 PROJECT_DIR = os.path.abspath(sys.argv[1])
 DEST_DIR = os.path.join(PROJECT_DIR, "assets", "portraits")
+ICONS_DIR = os.path.join(PROJECT_DIR, "assets", "icons")
 os.makedirs(DEST_DIR, exist_ok=True)
+os.makedirs(ICONS_DIR, exist_ok=True)
 
 SELF_TEST = "--self-test" in sys.argv[2:]
 
@@ -52,6 +54,9 @@ EXACT_CHAT_IDS = {
     "6697028793247575264":  "catalyst_critical",
     "15228624562252849759": "saboteur_critical",
 }
+
+# Painted FRACTURE iOS Home Screen App Icon ID from chat
+ICON_CHAT_IDS = {"504690960722568458"}
 
 VALID_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 ROLES = ["vanguard", "striker", "arcanist", "catalyst", "saboteur"]
@@ -95,6 +100,39 @@ def match_slot_from_filename(filename: str):
     return role
 
 
+def is_icon_filename(filename: str) -> bool:
+    stem, ext = os.path.splitext(os.path.basename(filename))
+    if ext.lower() not in VALID_EXTS:
+        return False
+    for cid in ICON_CHAT_IDS:
+        if cid in stem:
+            return True
+    low = stem.lower()
+    return any(k in low for k in ("fracture_icon", "fracture-icon", "app_icon", "app-icon", "homescreen_icon"))
+
+
+def install_app_icon_suite(src_path: str) -> bool:
+    sips_bin = "/usr/bin/sips"
+    if not os.path.isfile(sips_bin):
+        return False
+    targets = [
+        ("apple-touch-icon.png", 180),
+        ("icon-192.png", 192),
+        ("icon-512.png", 512),
+        ("favicon-32.png", 32),
+    ]
+    ok = True
+    for out_name, sz in targets:
+        out_p = os.path.join(ICONS_DIR, out_name)
+        res = subprocess.run(
+            [sips_bin, "-s", "format", "png", "-z", str(sz), str(sz), src_path, "--out", out_p],
+            capture_output=True, text=True
+        )
+        if res.returncode != 0:
+            ok = False
+    return ok
+
+
 def existing_slot_file(slot: str):
     for ext in (".png", ".webp", ".jpg"):
         p = os.path.join(DEST_DIR, f"{slot}{ext}")
@@ -133,6 +171,7 @@ def install_to_slot(src_path: str, slot: str) -> str:
 
 def scan_and_auto_import(search_dirs):
     candidates = {}
+    best_icon = None
     for d in search_dirs:
         if not os.path.isdir(d):
             continue
@@ -143,14 +182,27 @@ def scan_and_auto_import(search_dirs):
         for p in entries:
             if not is_ready_image(p):
                 continue
+            mtime = os.path.getmtime(p)
+            if is_icon_filename(p):
+                if best_icon is None or mtime > best_icon[0]:
+                    best_icon = (mtime, p)
+                continue
             slot = match_slot_from_filename(p)
             if not slot:
                 continue
-            mtime = os.path.getmtime(p)
             if slot not in candidates or mtime > candidates[slot][0]:
                 candidates[slot] = (mtime, p)
 
     imported = []
+    if best_icon:
+        marker = os.path.join(ICONS_DIR, ".imported_icon_source")
+        src_sig = f"{os.path.basename(best_icon[1])}:{os.path.getsize(best_icon[1])}"
+        prev_sig = open(marker).read().strip() if os.path.isfile(marker) else ""
+        if src_sig != prev_sig and install_app_icon_suite(best_icon[1]):
+            with open(marker, "w") as mf:
+                mf.write(src_sig)
+            imported.append(("app_icon", os.path.basename(best_icon[1]), "icons/apple-touch-icon.png (+192/512/32)"))
+
     for slot, (_, src_p) in candidates.items():
         cur = existing_slot_file(slot)
         if cur and os.path.getsize(cur) == os.path.getsize(src_p):
@@ -207,7 +259,8 @@ def run_self_test():
         assert match_slot_from_filename(fake_img) == "vanguard"
         assert match_slot_from_filename("Striker - Critical Awakening.png") == "striker_critical"
         assert match_slot_from_filename("catalyst_bloodied (1).webp") == "catalyst_bloodied"
-        print("SELF-TEST PASSED: Exact chat IDs + fuzzy role/tier filename matcher verified.")
+        assert is_icon_filename("watermarked_img_504690960722568458.jpg") is True
+        print("SELF-TEST PASSED: Portrait slots + FRACTURE iOS icon ID matcher verified.")
     return 0
 
 

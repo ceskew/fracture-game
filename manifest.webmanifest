@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "FRACTURE — 3D Tactical Wargame",
+  "short_name": "FRACTURE",
+  "description": "3D WebGL tactical HP-pool tabletop wargame with dynamic lighting, sculpted miniatures, Guided Blood Hands, and Online PvP.",
+  "start_url": "/?source=homescreen",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c0e13",
+  "theme_color": "#141821",
+  "categories": ["games", "strategy"],
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
