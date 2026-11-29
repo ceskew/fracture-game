@@ -10200,9 +10200,11 @@
     STATE.p1Name = chosen;
     document.getElementById('callsignOverlay').classList.remove('active');
     NetworkAdapter.init();
+    const hasDeepLinkOnGate = typeof location !== 'undefined' && (new URLSearchParams(location.search || '').get('qr') === '1' || Boolean(new URLSearchParams(location.search || '').get('room')));
     try {
-      if (!localStorage.getItem(TUT_KEY)) openTutorial(0);
+      if (!localStorage.getItem(TUT_KEY) && !hasDeepLinkOnGate) openTutorial(0);
     } catch (_) {}
+    applyStartupDeepLinks();
   });
 
   /* ============================================================================
@@ -10214,10 +10216,11 @@
     {
       ver: 'v5.1',
       tag: 'PHONE, DESKTOP & BLOOD UX',
-      title: 'Cell Phone & Desktop Optimization + Guided 1-Tap Blood Hand System',
+      title: 'Cell Phone & Desktop Optimization, Guided Blood Hands & iPhone QR Launcher',
       items: [
         'Adaptive Cell Phone & Desktop Engine: Mobile GPU profiling (1.65x DPR cap, 1024 shadows, 30fps idle battery-saver, background tab pause), exact horizontal + vertical aspect-ratio 3D camera fit, 2-finger pinch-to-zoom, 4-tab single-screen phone command dock (Unit, Cards, Squads, Log), and Desktop Wide Arena [F] + clutter-free ☰ MENU header.',
-        'Guided Blood Hand Redesign: Every Blood Card now shows a clear 0-AP Type Badge, live Who-Pays HP preview (e.g., AEGIS 30→25 HP), plain-English availability, auto-payer selection, a 1-Tap Guided Cast & Enemy Target Bar right above your hand, celebratory on-board toasts, and a ? HOW IT WORKS quick guide.'
+        'Guided Blood Hand Redesign: Every Blood Card now shows a clear 0-AP Type Badge, live Who-Pays HP preview (e.g., AEGIS 30→25 HP), plain-English availability, auto-payer selection, a 1-Tap Guided Cast & Enemy Target Bar right above your hand, celebratory on-board toasts, and a ? HOW IT WORKS quick guide.',
+        'Instant iPhone QR & Mobile Link Launcher (📱 PHONE QR): Scan a crisp in-game QR code from the Lobby or ☰ MENU to open FRACTURE on your iPhone over Home Wi-Fi or Live Cloud URL—automatically embedding ?room=CODE when hosting an Online PvP room.'
       ]
     },
     {
@@ -10710,7 +10713,7 @@
         modeSel.value = 'online';
         modeSel.dispatchEvent(new Event('change'));
       }
-      const roomInp = document.getElementById('roomCodeInput');
+      const roomInp = document.getElementById('joinCodeInput');
       if (roomInp) roomInp.value = roomParam;
       setTimeout(() => joinOnlineRoom(roomParam), 450);
     }
@@ -10725,8 +10728,9 @@
     document.getElementById('playerNameInput').value = savedCallsign;
     STATE.p1Name = savedCallsign;
     NetworkAdapter.init();
+    const hasDeepLink = typeof location !== 'undefined' && (new URLSearchParams(location.search || '').get('qr') === '1' || Boolean(new URLSearchParams(location.search || '').get('room')));
     try {
-      if (!localStorage.getItem(TUT_KEY)) openTutorial(0);
+      if (!localStorage.getItem(TUT_KEY) && !hasDeepLink) openTutorial(0);
     } catch (_) {}
     applyStartupDeepLinks();
   } else {
