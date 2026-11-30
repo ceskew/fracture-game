@@ -190,6 +190,11 @@ async function runUiSuite(check) {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
   check(manifest.short_name === 'FRACTURE' && manifest.display === 'standalone' && Array.isArray(manifest.icons) && manifest.icons.length >= 3, 'manifest.webmanifest standalone PWA config valid');
 
+  const renderYaml = fs.readFileSync(path.join(ROOT, 'render.yaml'), 'utf8');
+  check(/buildCommand:\s*npm test/.test(renderYaml) && /startCommand:\s*node server\.js/.test(renderYaml) && /healthCheckPath:\s*\/api\/health/.test(renderYaml), 'render.yaml buildCommand (npm test), startCommand & healthCheckPath valid');
+  const prePushPath = path.join(ROOT, '.githooks', 'pre-push');
+  check(fs.existsSync(prePushPath) && fs.readFileSync(prePushPath, 'utf8').includes('tests/run-all.js'), '.githooks/pre-push wired to unified test runner');
+
   // 2. PNG icon dimensions & opaque RGB header check
   const expectedIcons = [
     ['apple-touch-icon.png', 180, 180],
@@ -264,8 +269,8 @@ async function runUiSuite(check) {
   const ipRegex = new RegExp(`\\b(${encodedBanned.map(w => w.replace(/\s+/g, '\\s+')).join('|')})\\b`, 'i');
   const filesToScan = [
     'FRACTURE.html', 'server.js', 'sw.js', 'manifest.webmanifest',
-    'package.json', 'Run Tests.command', 'Play on iPhone (QR).command',
-    'Import Portraits.command', 'tests/run-all.js'
+    'render.yaml', 'package.json', '.githooks/pre-push', 'Run Tests.command',
+    'Play on iPhone (QR).command', 'Import Portraits.command', 'tests/run-all.js'
   ];
   for (const rel of filesToScan) {
     const p = path.join(ROOT, rel);

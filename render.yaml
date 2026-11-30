@@ -3,9 +3,9 @@ services:
     name: fracture-online
     runtime: node
     plan: free
-    buildCommand: ""
+    buildCommand: npm test
     startCommand: node server.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
-        value: 22
+        value: "22"

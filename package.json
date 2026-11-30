@@ -11,7 +11,8 @@
     "test:ai": "node tests/run-all.js --suite=ai",
     "test:warlord": "node tests/run-all.js --suite=warlord",
     "test:ffa": "node tests/run-all.js --suite=ffa",
-    "test:pvp": "node tests/run-all.js --suite=pvp"
+    "test:pvp": "node tests/run-all.js --suite=pvp",
+    "setup:hooks": "git config core.hooksPath .githooks"
   },
   "engines": {
     "node": ">=18.0.0"

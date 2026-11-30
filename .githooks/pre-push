@@ -1,0 +1,22 @@
+#!/bin/bash
+set -e
+
+if [ "${SKIP_TESTS:-0}" = "1" ]; then
+  echo "[pre-push] SKIP_TESTS=1 set — skipping FRACTURE test suite."
+  exit 0
+fi
+
+# Ensure Homebrew & /usr/local Node/npm binaries resolve in macOS Finder (.command) & GUI Git clients
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+cd "$REPO_ROOT"
+
+NODE_BIN="$(command -v node 2>/dev/null || true)"
+if [ -z "$NODE_BIN" ] || [ ! -x "$NODE_BIN" ]; then
+  echo "[pre-push] Error: Node.js not found in PATH (/opt/homebrew/bin or /usr/local/bin)." >&2
+  exit 1
+fi
+
+echo "[pre-push] Running FRACTURE v5.1 verification suite before push..."
+"$NODE_BIN" tests/run-all.js
