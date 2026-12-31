@@ -2698,6 +2698,63 @@
   };
 
   /* ============================================================================
+     1B. ANONYMOUS PLAYER COUNTER
+     Sends a random ID made in this browser when the game opens and when a tutorial
+     or match is finished. No name, no cookie. Open the game once with ?nocount=1 to
+     leave a device out (?nocount=0 puts it back).
+     ============================================================================ */
+  const PlayerCount = {
+    KEY: 'fracture_player_v1',
+    me: null,
+    start() {
+      try {
+        if (!location.protocol.startsWith('http')) return;
+        const params = new URLSearchParams(location.search || '');
+        const me = { visit: 0, queue: [], ...JSON.parse(localStorage.getItem(this.KEY) || 'null') };
+        if (params.has('nocount')) {
+          me.off = params.get('nocount') !== '0';
+          alert(me.off ? 'This device is not counted as a player.' : 'This device counts as a player again.');
+        }
+        if (!me.id) {
+          me.id = 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+          let from = '';
+          try { from = new URL(document.referrer).hostname.replace(/^www\./, ''); } catch (_) {}
+          me.src = params.get('src') || window.FRACTURE_SRC || (params.get('room') ? 'invite' : (from !== location.hostname && from) || 'direct');
+        }
+        if (Date.now() - (me.seen || 0) > 1800000) me.visit += 1; // back after 30+ minutes = a new visit
+        this.me = me;
+        this.save();
+        this.send({ ev: 'open' });
+        me.queue.forEach(ping => this.send(ping)); // finishes that never got through last time
+      } catch (_) {}
+    },
+    finished(mode) {
+      if (!this.me || this.me.off || mode === 'hotseat') return;
+      const ping = { ev: 'done', mode, visit: this.me.visit };
+      this.me.queue = [...this.me.queue, ping].slice(-20);
+      this.save();
+      this.send(ping);
+    },
+    send(ping, retries = 3) {
+      if (this.me.off) return;
+      fetch(`${window.FRACTURE_API_BASE || ''}/api/ping`, {
+        method: 'POST', keepalive: true, body: JSON.stringify({ id: this.me.id, src: this.me.src, ...ping })
+      })
+        .then(res => res.json())
+        .then(reply => {
+          if (reply.retry) throw new Error('retry');
+          this.me.queue = this.me.queue.filter(q => q !== ping);
+          this.save();
+        })
+        .catch(() => { if (retries) setTimeout(() => this.send(ping, retries - 1), 30000); });
+    },
+    save() {
+      this.me.seen = Date.now();
+      try { localStorage.setItem(this.KEY, JSON.stringify(this.me)); } catch (_) {}
+    }
+  };
+
+  /* ============================================================================
      2. WEB AUDIO SYNTH (Muted by default)
      ============================================================================ */
   const SOUND_PREF_KEY = 'fracture_sound_v1';
@@ -4584,6 +4641,7 @@
     }
     await wait(1450);
     STATE.aiBusy = false;
+    if (STATE.tutorialStep === 5) PlayerCount.finished('tutorial'); // 5 = every step done, not skipped with END TURN
     STATE.tutorialStep = null;
     STATE.gameOver = true;
     document.getElementById('endTurnBtn').classList.remove('tutorial-pulse');
@@ -6079,6 +6137,7 @@
   function recordProfileMatch(winner, winReason) {
     if (STATE.isSpectator || STATE.mode === 'tutorial' || STATE.profileRecorded) return [];
     STATE.profileRecorded = true;
+    PlayerCount.finished(STATE.mode);
     const me = STATE.mode === 'online' ? STATE.localPlayerNum : 1;
     const myDraft = STATE.forgeDrafts[me] || [];
     if (!myDraft.length) return [];
@@ -11751,6 +11810,7 @@
     }
   }
 
+  PlayerCount.start();
   Sound.initFromStorage();
   Haptics.initFromStorage();
   initConfirmAtkPref();
