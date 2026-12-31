@@ -350,6 +350,11 @@ function broadcastPresence() {
   });
 }
 
+// A closed tab leaves its room behind. The invite link keeps working, but the lobby must not send anyone into an empty room.
+function hasPlayerOnline(room) {
+  return Object.values(room.players).some(p => p && clients.get(p.clientId)?.roomCode === room.code);
+}
+
 function getOpenRoomsSummary() {
   const list = [];
   const now = Date.now();
@@ -359,7 +364,7 @@ function getOpenRoomsSummary() {
       rooms.delete(code);
       continue;
     }
-    if (room.status === 'waiting') {
+    if (room.status === 'waiting' && hasPlayerOnline(room)) {
       const joinedCount = Object.values(room.players).filter(Boolean).length;
       const firstSeated = room.players[1] || Object.values(room.players).find(Boolean);
       list.push({
@@ -379,7 +384,7 @@ function getOpenRoomsSummary() {
 function getLiveMatchesSummary() {
   const list = [];
   for (const [code, room] of rooms.entries()) {
-    if (room.status === 'battle' || room.status === 'drafting') {
+    if ((room.status === 'battle' || room.status === 'drafting') && hasPlayerOnline(room)) {
       list.push({
         code,
         status: room.status,
@@ -642,6 +647,7 @@ const server = http.createServer(async (req, res) => {
         // Their friend joined while this player's page was in the background, so they missed the announcement
         sendSSE(res, 'room_joined', roomJoinedPayload(rm));
       }
+      broadcastAll('rooms_update', { rooms: getOpenRoomsSummary(), liveMatches: getLiveMatchesSummary() });
     }
     broadcastPresence();
 
@@ -666,7 +672,6 @@ const server = http.createServer(async (req, res) => {
           if (room) {
             if (room.spectators && room.spectators.delete(clientId)) {
               broadcastRoom(dropRoomCode, 'spectator_update', { count: room.spectators.size });
-              broadcastAll('rooms_update', { rooms: getOpenRoomsSummary(), liveMatches: getLiveMatchesSummary() });
             } else if (Object.values(room.players).some(p => p && p.clientId === clientId)) {
               broadcastRoom(dropRoomCode, 'opponent_left', {
                 name: dropName,
@@ -674,6 +679,7 @@ const server = http.createServer(async (req, res) => {
                 readySeats: Object.keys(room.squads).map(Number)
               }, clientId);
             }
+            broadcastAll('rooms_update', { rooms: getOpenRoomsSummary(), liveMatches: getLiveMatchesSummary() });
           }
           broadcastPresence();
         }, graceMs);
