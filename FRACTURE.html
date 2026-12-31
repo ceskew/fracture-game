@@ -1455,6 +1455,13 @@
       display: flex;
     }
   }
+  /* Upright phones: whose turn it is stays readable, END TURN stays on screen */
+  @media (max-width: 560px) {
+    .hud-center .turn-pill { flex: 0 0 auto; }
+    .ap-bar > span:first-child { display: none; }
+    #endTurnBtn { position: sticky; right: 0; z-index: 1; }
+    #cpScoreBadge { flex: 0 0 auto; white-space: nowrap; }
+  }
 
   /* Cell Phone Landscape Split Mode */
   @media (max-width: 920px) and (max-height: 520px) and (orientation: landscape) {
@@ -10089,6 +10096,7 @@
       : (STATE.mode === 'online' ? (isMyTurn() ? (isPhoneHud ? ' · YOU' : ' (YOUR TURN)') : (isPhoneHud ? ' · FOE' : ' (OPPONENT)')) : '');
     document.getElementById('turnLabel').textContent = (STATE.gameOver && STATE.winnerName)
       ? (isPhoneHud ? `WIN: ${shortCommanderLabel(STATE.winnerOwner || 1, 12).toUpperCase()}` : `MATCH OVER — ${STATE.winnerName.toUpperCase()} WINS`)
+      : (isPhoneHud && window.innerWidth <= 560) ? (STATE.isSpectator || STATE.mode === 'hotseat' ? `P${STATE.activePlayer} TURN` : isMyTurn() ? 'YOUR TURN' : STATE.mode === 'ai' ? 'AI TURN' : 'FOE TURN')
       : (isPhoneHud ? `T${STATE.turn} · ${shortCommanderLabel(STATE.activePlayer, 13).toUpperCase()}${suffix}` : `TURN ${STATE.turn} — ${activeName.toUpperCase()}${suffix}`);
     document.getElementById('turnDot').style.background = getPlayerVar(STATE.activePlayer);
     const undoBtn = document.getElementById('undoMoveBtn');
@@ -10112,6 +10120,9 @@
         }
         cpBadge.style.display = 'inline-block';
         cpBadge.textContent = `◆ CP: ${parts.join(' · ')}`;
+        if (isPhoneHud && window.innerWidth <= 560) { // no room for names: scores in player colours
+          cpBadge.innerHTML = '◆ ' + parts.map((_, i) => `<span style="color:${getPlayerVar(i + 1)}">${Number(STATE.controlPoints?.[i + 1]) || 0}</span>`).join(':');
+        }
       } else {
         cpBadge.style.display = 'none';
       }
