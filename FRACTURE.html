@@ -2981,6 +2981,8 @@
     }
   };
 
+  // One price for every trap: the payer's HP is public, so a different cost would tell the rival which trap it is.
+  const TRAP_COST = 4;
   const CARD_CATALOG = [
     { id: 'phase', name: 'Phase Step', cost: 4, target: 'tile_ally', desc: 'Teleport paying unit up to 3 open tiles.' },
     { id: 'aegis', name: 'Aegis Pulse', cost: 5, target: 'self_or_ally', desc: 'Grant paying unit +7 Shield until next turn.' },
@@ -2988,9 +2990,9 @@
     { id: 'sever', name: 'Sever & Push', cost: 4, target: 'enemy_4', desc: 'Strip enemy Shield (Rng 4) & knock back 1 tile.' },
     { id: 'siphon', name: 'Siphon Bolt', cost: 5, target: 'enemy_4', desc: 'Deal 6 DMG (ignores Armor, hits Shield; Rng 4) & heal payer 3 HP.' },
     { id: 'overdrive', name: 'Overdrive', cost: 7, target: 'instant', desc: 'Immediately gain +2 Action Points this turn.' },
-    { id: 'trap_deflect', name: 'Trap: Deflect', cost: 4, target: 'trap', desc: 'SECRET TRAP: Next enemy attack deals 50% DMG & reflects 4 DMG.' },
-    { id: 'trap_ambush', name: 'Trap: Ambush', cost: 5, target: 'trap', desc: 'SECRET TRAP: Next enemy moving within 2 tiles takes 6 Armor-piercing DMG.' },
-    { id: 'trap_counter', name: 'Trap: Counter-Ward', cost: 4, target: 'trap', desc: 'SECRET TRAP: When enemy plays a Blood Card/Special, your squad gains +4 SHD.' }
+    { id: 'trap_deflect', name: 'Trap: Deflect', cost: TRAP_COST, target: 'trap', desc: 'SECRET TRAP: Next enemy attack deals 50% DMG & reflects 4 DMG.' },
+    { id: 'trap_ambush', name: 'Trap: Ambush', cost: TRAP_COST, target: 'trap', desc: 'SECRET TRAP: Next enemy moving within 2 tiles takes 6 Armor-piercing DMG.' },
+    { id: 'trap_counter', name: 'Trap: Counter-Ward', cost: TRAP_COST, target: 'trap', desc: 'SECRET TRAP: When enemy plays a Blood Card/Special, your squad gains +4 SHD.' }
   ];
 
   const CALLSIGNS = ['AEGIS', 'VEX', 'SOL', 'KESTREL', 'BASTION', 'LYNX', 'ORION', 'PYRE', 'WARD', 'TALON', 'NOVA', 'RUNE'];
@@ -11359,7 +11361,8 @@
         'Guided Blood Hand Redesign: Every Blood Card now shows a clear 0-AP Type Badge, live Who-Pays HP preview (e.g., AEGIS 30→25 HP), plain-English availability, auto-payer selection, a 1-Tap Guided Cast & Enemy Target Bar right above your hand, celebratory on-board toasts, and a ? HOW IT WORKS quick guide.',
         'Fullscreen iPhone Home Screen App & QR Launcher (📱 PHONE QR): Custom obsidian-and-brass FRACTURE iOS icon, Web App Manifest + Service Worker, seamless Dynamic Island / safe-area topbar bleed, and in-game QR codes for Home Wi-Fi or Live Cloud URL with automatic ?room=CODE match deep-links.',
         'Mobile Vibration & iPhone Taptic Haptics (HAPTICS: ON/OFF): Subtle physical tactile feedback for 2d6 dice rolls, Heavy hits, 12 CRITICAL FRACTURE! impacts, eliminations, and 0-AP Blood Card casts via both Web Vibration and iOS Safari Taptic switch pulses.',
-        'Victory Battle Recap & Turning-Point Scrubber (📊 RECAP): Post-match Victory screen now plots a live Squad HP Momentum SVG curve, auto-detects the match Turning Point, highlights key 12 CRITs, Blood Card plays, Traps/Mines, and KOs, and lets you filter Turn-by-Turn, Copy Recap, or toggle 👁 Board / 📊 RECAP.'
+        'Victory Battle Recap & Turning-Point Scrubber (📊 RECAP): Post-match Victory screen now plots a live Squad HP Momentum SVG curve, auto-detects the match Turning Point, highlights key 12 CRITs, Blood Card plays, Traps/Mines, and KOs, and lets you filter Turn-by-Turn, Copy Recap, or toggle 👁 Board / 📊 RECAP.',
+        'Secret Traps stay secret: Ambush now costs 4 HP like Deflect and Counter-Ward, so the HP you pay no longer tells your rival which trap you armed.'
       ]
     },
     {

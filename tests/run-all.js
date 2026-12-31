@@ -269,6 +269,30 @@ async function runUiSuite(check) {
   stepBoardReplay(1);
   check(STATE.replayIndex === 1, 'Replay Stepper Next advances turn index');
 
+  // A rival sees the log, the floating numbers and every unit's HP, so arming any trap has to look the same
+  const { api: arming } = createSimVM();
+  arming.STATE.mapId = 'timberline';
+  arming.applySplitPreset(2, 1);
+  arming.buildAISquad();
+  arming.startBattle();
+  const trapPayer = arming.STATE.units[0];
+  const rivalViews = arming.CARD_CATALOG.filter(c => c.target === 'trap').map(card => {
+    trapPayer.hp = trapPayer.maxHP;
+    arming.STATE.floatingTexts = [];
+    arming.STATE.stats[trapPayer.owner].blood = 0;
+    arming.STATE.activePlayer = trapPayer.owner;
+    arming.STATE.hands[trapPayer.owner] = [card];
+    const logged = arming.STATE.battleEvents.length;
+    arming.playBloodCard(0, trapPayer, null, true);
+    return JSON.stringify([
+      trapPayer.hp,
+      arming.STATE.stats[trapPayer.owner].blood,
+      arming.STATE.floatingTexts.map(f => f.text),
+      arming.STATE.battleEvents.slice(logged).map(e => e.text)
+    ]);
+  });
+  check(rivalViews.length === 3 && new Set(rivalViews).size === 1, 'Arming any Secret Trap looks the same to a rival');
+
   // 6. Zero-IP policy scrub across repository files (encoded tokens so test file itself remains clean)
   const encodedBanned = [
     'SGVyb0NsaXg=', 'Q2xpeA==', 'TWFnaWM=', 'TVRH',
