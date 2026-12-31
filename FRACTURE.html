@@ -2343,7 +2343,8 @@
   /* ============================================================================
      1. NETWORK-READY ADAPTER (Drop-in seam for WebSockets / Supabase / Firebase)
      ============================================================================ */
-  const API_BASE = window.FRACTURE_API_BASE || ''; // set by the itch.io build, which is hosted away from the game server
+  const API_BASE = window.FRACTURE_API_BASE || ''; // set by tools/build.js for pages hosted away from the game server
+  const SHARE_BASE = window.FRACTURE_PAGE_URL || API_BASE; // where invite, recap and QR links point
   const NetworkAdapter = {
     STORAGE_KEY: 'fracture_leaderboard_v1',
     isServer: location.protocol.startsWith('http'),
@@ -3485,10 +3486,10 @@
     return NetworkAdapter.connected;
   }
 
-  // The room lives on the server this page talks to, so the link points there (on localhost: at its Wi-Fi address)
+  // Opens the game where the host is playing it (on localhost: at its Wi-Fi address)
   function inviteUrl(code) {
     const local = /^(localhost|127\.)/.test(location.hostname);
-    return `${API_BASE || (local && NetworkAdapter.lanUrl) || location.origin}/?room=${encodeURIComponent(code)}`;
+    return `${SHARE_BASE || (local && NetworkAdapter.lanUrl) || location.origin}/?room=${encodeURIComponent(code)}`;
   }
 
   // The card a host sends to a friend: link, QR code and the phone's own share sheet
@@ -11776,7 +11777,7 @@
   }
 
   function getCanonicalCloudUrl() {
-    if (API_BASE) return API_BASE;
+    if (SHARE_BASE) return SHARE_BASE;
     const og = document.querySelector('meta[property="og:url"]')?.getAttribute('content') || '';
     if (typeof location !== 'undefined' && location.protocol.startsWith('http') && !/^(localhost|127\.|192\.168\.|10\.|172\.)/.test(location.hostname || '')) {
       return location.origin;

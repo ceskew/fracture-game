@@ -198,6 +198,11 @@ async function runUiSuite(check) {
   const previewImage = (htmlSource.match(/property="og:image" content="https:\/\/[^/"]+\/([^"]+)"/) || [])[1];
   check(Boolean(previewImage) && fs.existsSync(path.join(ROOT, previewImage)), 'Link preview image exists');
 
+  require('child_process').execFileSync(process.execPath, ['tools/build.js', 'web'], { cwd: ROOT, env: { ...process.env, PAGE_URL: 'https://example.com/game/', FRACTURE_SERVER: 'https://server.example' } });
+  const webPage = fs.readFileSync(path.join(ROOT, 'dist', 'web', 'index.html'), 'utf8');
+  check(webPage.includes('window.FRACTURE_API_BASE = "https://server.example"') && webPage.includes('window.FRACTURE_PAGE_URL = "https://example.com/game"'), 'Web build plays online through the game server and shares its own address');
+  check(!/(?:src|href)="\/(?!\/)/.test(webPage) && fs.existsSync(path.join(ROOT, 'dist', 'web', previewImage)), 'Web build works from a subfolder and ships its preview image');
+
   // 2. PNG icon dimensions & opaque RGB header check
   const expectedIcons = [
     ['apple-touch-icon.png', 180, 180],
