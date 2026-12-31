@@ -5,6 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "build:itch": "node tools/build.js itch",
+    "build:web": "node tools/build.js web",
     "test": "node tests/run-all.js",
     "test:full": "node tests/run-all.js --full",
     "test:ui": "node tests/run-all.js --suite=ui",

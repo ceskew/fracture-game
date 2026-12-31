@@ -18,11 +18,13 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="FRACTURE" />
 <meta property="og:url" content="https://fracture-online.onrender.com" />
-<meta property="og:title" content="FRACTURE v5.1 — 3D Tactical HP-Pool Wargame" />
-<meta property="og:description" content="Both commanders share the exact same Hit Point pool and secretly split it across 1–6 fighters from 5 tactical roles on a lit 3D WebGL tabletop arena with rolling 3D dice, Split Duel Forecasts, and Online PvP." />
-<meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FRACTURE v5.1 — 3D Tactical HP-Pool Wargame" />
-<meta name="twitter:description" content="Free browser 3D WebGL tactical wargame with dynamic lighting, sculpted miniatures, HD-2D standees, rolling 3D dice, and Online PvP." />
+<meta property="og:title" content="FRACTURE: free 3D tactics in your browser" />
+<meta property="og:description" content="Both sides get the same 100 HP. Pour it into one titan or split it across six fighters, then outplay your rival on a 3D board. No download, no sign-up." />
+<meta property="og:image" content="https://fracture-online.onrender.com/assets/og-image.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Two squads of miniatures clash on a 3D board while two dice roll" />
+<meta name="twitter:card" content="summary_large_image" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c0e13'/%3E%3Crect x='9' y='9' width='14' height='14' transform='rotate(45 16 16)' fill='none' stroke='%23d4a359' stroke-width='2.5'/%3E%3Crect x='13' y='13' width='6' height='6' transform='rotate(45 16 16)' fill='%23d4a359'/%3E%3C/svg%3E" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script>
@@ -776,19 +778,23 @@
     font-family: var(--font-mono);
     font-size: 12px;
     padding: 5px 12px;
-    border-radius: 999px;
+    border-radius: 14px;
     pointer-events: none;
     display: none;
     z-index: 7;
-    white-space: nowrap;
+    width: max-content;
     max-width: calc(100% - 24px);
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.35;
+    text-align: center;
   }
   .board-banner.visible { display: block; }
   .board-banner.visible ~ .roll-toast,
   .board-banner.visible ~ .dice-tray {
     top: 46px;
+  }
+  @media (max-width: 1240px) { /* the longer prompts take two lines here */
+    .board-banner.visible ~ .roll-toast,
+    .board-banner.visible ~ .dice-tray { top: 58px; }
   }
 
   .hover-tooltip {
@@ -1364,16 +1370,22 @@
     .dice-tray { top: 6px; left: 6px; padding: 5px 8px; gap: 7px; transform-origin: top left; }
     .die-face { width: 26px; height: 26px; padding: 3px; }
     .roll-toast { top: 6px; right: 6px; max-width: 220px; font-size: 10.5px; padding: 5px 8px; }
-    .duel-forecast, .duel-forecast.dock-top-left {
-      left: 6px;
-      right: 6px;
-      top: 6px;
-      bottom: auto;
-      width: auto;
-      padding: 6px 8px;
-    }
-    .df-tags { display: none; }
-    .df-rolls { margin-top: 4px; padding-top: 4px; }
+    /* .board-wrap prefix: the desktop rules further down would otherwise win and stretch the card over the board */
+    .board-wrap .duel-forecast { left: 6px; right: 6px; top: auto; bottom: 6px; width: auto; padding: 4px 8px; }
+    .board-wrap .duel-forecast.dock-top-left { left: 6px; right: 6px; top: 6px; bottom: auto; }
+    .board-wrap .df-tags { display: none; }
+    /* Compact card: on the smallest phones the full one hides the fighter being attacked */
+    .board-wrap .df-unit-top > :not(.df-unit-meta), .board-wrap .df-unit-sub,
+    .board-wrap .df-hdr span + span:not(.df-lethal-pill) { display: none; }
+    .board-wrap .df-hdr { padding-bottom: 2px; margin-bottom: 3px; line-height: 1.25; white-space: nowrap; }
+    .board-wrap .df-side { gap: 2px; }
+    .board-wrap .df-unit-name, .board-wrap .df-hp-nums { line-height: 1.2; }
+    .board-wrap .df-rolls { margin-top: 3px; padding-top: 3px; line-height: 1.2; }
+    .board-wrap .df-roll-cell { padding: 1px 2px; }
+    .duel-forecast.visible ~ .roll-toast { display: none; } /* the card says the same, and the toast would sit on the target */
+    .board-banner { width: calc(100% - 16px); max-width: none; top: 6px; padding: 5px 10px; border-radius: 9px; font-size: 11px; }
+    .board-banner.visible ~ .roll-toast,
+    .board-banner.visible ~ .dice-tray { top: 52px; }
     .cutin-banner { max-width: calc(100% - 12px); left: 6px; top: 34px; padding: 6px 10px; }
 
     .mobile-drawer-tabs {
@@ -1442,6 +1454,13 @@
     #battleScreen[data-mob-tab="log"] #rightSideCol {
       display: flex;
     }
+  }
+  /* Upright phones: whose turn it is stays readable, END TURN stays on screen */
+  @media (max-width: 560px) {
+    .hud-center .turn-pill { flex: 0 0 auto; }
+    .ap-bar > span:first-child { display: none; }
+    #endTurnBtn { position: sticky; right: 0; z-index: 1; }
+    #cpScoreBadge { flex: 0 0 auto; white-space: nowrap; }
   }
 
   /* Cell Phone Landscape Split Mode */
@@ -1878,6 +1897,9 @@
             <span id="dailyBtnLabel">📅 DAILY SKIRMISH · Loading...</span>
             <span id="dailyBtnBadge" style="font-family:var(--font-mono); font-size:10.5px; color:var(--brass); white-space:nowrap;"></span>
           </button>
+          <button id="challengeFriendBtn" style="width:100%; padding:8px 12px; font-size:12.5px; border-color:rgba(16,185,129,0.5); background:rgba(16,185,129,0.09); color:#6ee7b7;">
+            ⚔ CHALLENGE A FRIEND (GET INVITE LINK)
+          </button>
           <button id="playTutorialBtn" style="width:100%; padding:8px 12px; font-size:12.5px; border-color:rgba(212,163,89,0.5); color:var(--brass);">
             ▶ PLAY 1-TURN INTERACTIVE TUTORIAL (30 SEC)
           </button>
@@ -2136,12 +2158,12 @@
     </div>
     <h2 id="tutTitle" style="font-size:20px; margin-bottom:8px; text-align:left;"></h2>
     <div id="tutBody" style="color:var(--muted); font-size:13.5px; line-height:1.55; margin-bottom:16px;"></div>
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
       <div id="tutDots" style="display:flex; gap:6px;"></div>
-      <div style="display:flex; gap:8px;">
-        <button id="tutPlayDemoBtn" style="border-color:var(--brass); color:var(--brass);">Play 1-Turn Demo</button>
+      <div style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-left:auto;">
+        <button class="primary" id="tutPlayDemoBtn">Play 1-Turn Demo</button>
         <button id="tutPrevBtn">Back</button>
-        <button class="primary" id="tutNextBtn">Next</button>
+        <button id="tutNextBtn">Next</button>
       </div>
     </div>
   </div>
@@ -2296,7 +2318,7 @@
     <p style="font-size:13px; margin-bottom:14px;">Pick a commander name for the live online roster, PvP rooms, and ELO leaderboard.</p>
     <form id="callsignForm" style="display:flex; flex-direction:column; gap:10px;">
       <div style="display:flex; gap:6px;">
-        <input type="text" id="callsignGateInput" maxlength="18" placeholder="e.g. Kestrel, Ironwolf, Nova..." autocomplete="off" style="flex:1; padding:9px 11px; font-size:14px;" />
+        <input type="text" id="callsignGateInput" maxlength="18" placeholder="e.g. Kestrel, Ironwolf, Nova..." autocomplete="off" style="flex:1; min-width:0; padding:9px 11px; font-size:14px;" />
         <button type="button" id="callsignRandBtn" title="Generate random callsign" style="white-space:nowrap;">🎲 Random</button>
       </div>
       <div id="callsignGateErr" style="font-family:var(--font-mono); font-size:11px; color:var(--crit); display:none;">Please enter a callsign (at least 2 characters).</div>
@@ -2321,6 +2343,8 @@
   /* ============================================================================
      1. NETWORK-READY ADAPTER (Drop-in seam for WebSockets / Supabase / Firebase)
      ============================================================================ */
+  const API_BASE = window.FRACTURE_API_BASE || ''; // set by tools/build.js for pages hosted away from the game server
+  const SHARE_BASE = window.FRACTURE_PAGE_URL || API_BASE; // where invite, recap and QR links point
   const NetworkAdapter = {
     STORAGE_KEY: 'fracture_leaderboard_v1',
     isServer: location.protocol.startsWith('http'),
@@ -2347,7 +2371,7 @@
       const myName = document.getElementById('playerNameInput')?.value.trim() || 'Commander';
       const q = new URLSearchParams({ clientId: this.clientId, name: myName });
       if (roomCode) q.set('room', roomCode);
-      const es = new EventSource(`/api/stream?${q.toString()}`);
+      const es = new EventSource(`${API_BASE}/api/stream?${q.toString()}`);
       this.es = es;
       es.addEventListener('hello', e => {
         const data = JSON.parse(e.data);
@@ -2447,11 +2471,15 @@
           status.style.color = 'var(--good)';
         }
         if (document.getElementById('modalOverlay').classList.contains('active')) {
-          showModal(`ROOM ${data.code} — WAITING (${data.joinedCount}/${data.maxPlayers})`, `Joined: ${names}. Waiting for remaining commanders to join...`, []);
+          showModal(`ROOM ${data.code} — WAITING (${data.joinedCount}/${data.maxPlayers})`, `Joined: ${names}. Waiting for remaining commanders to join...`, [
+            { label: '🔗 Invite link', primary: true, onClick: () => showInviteCard(data.code) }
+          ]);
         }
       });
       es.addEventListener('room_joined', e => {
         const data = JSON.parse(e.data);
+        // The server repeats this after a reconnect; don't restart someone who is building a squad for this very room
+        const alreadyDrafting = STATE.mode === 'online' && STATE.roomCode === data.code && screens.forge.classList.contains('active');
         STATE.mode = 'online';
         STATE.roomCode = data.code;
         STATE.poolHP = data.poolHP;
@@ -2463,6 +2491,7 @@
         STATE.playerNames = data.playerNames || { 1: data.p1Name, 2: data.p2Name };
         STATE.p1Name = STATE.playerNames[1] || data.p1Name;
         STATE.p2Name = STATE.playerNames[2] || data.p2Name;
+        if (alreadyDrafting) { renderForgeRoomBar(); return; }
         if (STATE.isSpectator) {
           showModal(`SPECTATING ROOM ${data.code}`, `Commanders (${Object.values(STATE.playerNames).join(' vs ')}) are forging their ${data.poolHP} HP squads — battle will stream live automatically.`, [
             { label: 'Leave', primary: false, onClick: () => { hideModal(); leaveToLobby(true); } }
@@ -2549,6 +2578,8 @@
         this.connected = false;
         this.updateStatusUI();
         renderOnlinePlayers();
+        // After an error page (server waking up or redeploying) the browser stops trying, so dial again
+        if (es.readyState === 2) setTimeout(() => { if (this.es === es) this.connectStream(STATE.roomCode); }, 4000);
       };
     },
     updatePresenceName(name) {
@@ -2571,9 +2602,10 @@
         pill.style.color = 'var(--muted)';
         if (lbLbl) lbLbl.textContent = 'LOCAL ELO STANDINGS';
       }
+      document.getElementById('resetLbBtn').style.display = this.connected ? 'none' : ''; // the shared board is not one visitor's to wipe
     },
     async post(path, body) {
-      const res = await fetch(path, {
+      const res = await fetch(API_BASE + path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -2681,9 +2713,6 @@
       return { delta, board };
     },
     resetLeaderboard() {
-      if (this.connected) {
-        this.post('/api/leaderboard/reset', {}).then(res => { this.cachedBoard = res.board; renderLeaderboard(); }).catch(() => {});
-      }
       this.cachedBoard = null;
       try { localStorage.removeItem(this.STORAGE_KEY); } catch (_) {}
       return this.getLeaderboard();
@@ -3009,6 +3038,8 @@
     }
   };
 
+  // One price for every trap: the payer's HP is public, so a different cost would tell the rival which trap it is.
+  const TRAP_COST = 4;
   const CARD_CATALOG = [
     { id: 'phase', name: 'Phase Step', cost: 4, target: 'tile_ally', desc: 'Teleport paying unit up to 3 open tiles.' },
     { id: 'aegis', name: 'Aegis Pulse', cost: 5, target: 'self_or_ally', desc: 'Grant paying unit +7 Shield until next turn.' },
@@ -3016,9 +3047,9 @@
     { id: 'sever', name: 'Sever & Push', cost: 4, target: 'enemy_4', desc: 'Strip enemy Shield (Rng 4) & knock back 1 tile.' },
     { id: 'siphon', name: 'Siphon Bolt', cost: 5, target: 'enemy_4', desc: 'Deal 6 DMG (ignores Armor, hits Shield; Rng 4) & heal payer 3 HP.' },
     { id: 'overdrive', name: 'Overdrive', cost: 7, target: 'instant', desc: 'Immediately gain +2 Action Points this turn.' },
-    { id: 'trap_deflect', name: 'Trap: Deflect', cost: 4, target: 'trap', desc: 'SECRET TRAP: Next enemy attack deals 50% DMG & reflects 4 DMG.' },
-    { id: 'trap_ambush', name: 'Trap: Ambush', cost: 5, target: 'trap', desc: 'SECRET TRAP: Next enemy moving within 2 tiles takes 6 Armor-piercing DMG.' },
-    { id: 'trap_counter', name: 'Trap: Counter-Ward', cost: 4, target: 'trap', desc: 'SECRET TRAP: When enemy plays a Blood Card/Special, your squad gains +4 SHD.' }
+    { id: 'trap_deflect', name: 'Trap: Deflect', cost: TRAP_COST, target: 'trap', desc: 'SECRET TRAP: Next enemy attack deals 50% DMG & reflects 4 DMG.' },
+    { id: 'trap_ambush', name: 'Trap: Ambush', cost: TRAP_COST, target: 'trap', desc: 'SECRET TRAP: Next enemy moving within 2 tiles takes 6 Armor-piercing DMG.' },
+    { id: 'trap_counter', name: 'Trap: Counter-Ward', cost: TRAP_COST, target: 'trap', desc: 'SECRET TRAP: When enemy plays a Blood Card/Special, your squad gains +4 SHD.' }
   ];
 
   const CALLSIGNS = ['AEGIS', 'VEX', 'SOL', 'KESTREL', 'BASTION', 'LYNX', 'ORION', 'PYRE', 'WARD', 'TALON', 'NOVA', 'RUNE'];
@@ -3357,6 +3388,7 @@
     STATE.readySeats = [];
     const oldCode = STATE.roomCode;
     STATE.roomCode = null;
+    setRoomInUrl(null);
     if (oldCode && NetworkAdapter.connected) {
       if (explicitLeave) await NetworkAdapter.leaveRoom(oldCode);
       NetworkAdapter.connectStream(null);
@@ -3371,8 +3403,8 @@
     const badge = document.getElementById('onlineCountBadge');
     if (!box) return;
     if (!NetworkAdapter.connected) {
-      if (badge) { badge.textContent = 'LOCAL'; badge.style.color = 'var(--muted)'; }
-      box.innerHTML = '<span style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">Local mode — open on server to see live commanders.</span>';
+      if (badge) { badge.textContent = NetworkAdapter.isServer ? 'CONNECTING...' : 'LOCAL'; badge.style.color = 'var(--muted)'; }
+      box.innerHTML = `<span style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">${NetworkAdapter.isServer ? 'Connecting to the online server. AI battles work right away.' : 'Local mode — open on server to see live commanders.'}</span>`;
       return;
     }
     const list = NetworkAdapter.onlinePlayers || [];
@@ -3482,11 +3514,83 @@
     });
   }
 
-  async function joinOnlineRoom(code) {
+  // Phones cut the live stream while the page is in the background, e.g. while the host sends an invite link
+  let hiddenSince = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenSince = Date.now(); return; }
+    if (STATE.roomCode && NetworkAdapter.isServer && Date.now() - hiddenSince > 5000) NetworkAdapter.connectStream(STATE.roomCode);
+  });
+
+  // Keeps the room in the address bar, so a page the phone reloads finds its way back into the match
+  function setRoomInUrl(code) {
+    try { history.replaceState(null, '', code ? `?room=${code}` : location.pathname); } catch (_) {}
+  }
+
+  // Waits for the live connection instead of failing: a sleeping server can take about a minute to answer.
+  let waitingForServer = false;
+  async function waitForServer() {
+    if (NetworkAdapter.connected) return true;
+    if (waitingForServer) return false; // an earlier click is already waiting
     const status = document.getElementById('onlineStatusBox');
-    if (!NetworkAdapter.connected) {
-      status.textContent = 'Start "Start FRACTURE Server.command" and open http://localhost:3000 first.';
-      status.style.color = 'var(--warn)';
+    const say = (text, color) => { status.textContent = text; status.style.color = color; };
+    if (!NetworkAdapter.isServer) {
+      say('Online play needs the game server. Run "Start FRACTURE Server.command" and open http://localhost:3000.', 'var(--warn)');
+      return false;
+    }
+    waitingForServer = true;
+    say('Connecting to the server. This can take up to a minute...', 'var(--warn)');
+    for (let i = 0; i < 360 && !NetworkAdapter.connected; i++) await new Promise(r => setTimeout(r, 250));
+    waitingForServer = false;
+    if (!NetworkAdapter.connected) say('Could not reach the server. Check your connection and try again.', 'var(--crit)');
+    return NetworkAdapter.connected;
+  }
+
+  // Opens the game where the host is playing it (on localhost: at its Wi-Fi address)
+  function inviteUrl(code) {
+    const local = /^(localhost|127\.)/.test(location.hostname);
+    return `${SHARE_BASE || (local && NetworkAdapter.lanUrl) || location.origin}/?room=${encodeURIComponent(code)}`;
+  }
+
+  // The card a host sends to a friend: link, QR code and the phone's own share sheet
+  function showInviteCard(code) {
+    const url = inviteUrl(code);
+    const canShare = Boolean(navigator.share) && navigator.maxTouchPoints > 0;
+    showModal('CHALLENGE A FRIEND', 'Send this link. Your friend opens it and lands in your match. Keep this page open until they join.', [
+      {
+        label: canShare ? '🔗 Share invite link' : '🔗 Copy invite link',
+        primary: true,
+        onClick: async ev => {
+          const btn = ev.target;
+          Sound.click();
+          try {
+            if (canShare) await navigator.share({ title: 'FRACTURE', text: 'I challenge you to a match in FRACTURE. Free, in your browser, no download.', url });
+            else { await navigator.clipboard.writeText(url); btn.textContent = '✓ Link copied'; }
+          } catch (err) {
+            if (err?.name !== 'AbortError') btn.textContent = 'Copy the link below';
+          }
+        }
+      },
+      { label: 'Back to lobby', primary: false, onClick: () => hideModal() }
+    ], `<div style="display:flex; flex-direction:column; align-items:center; gap:10px; margin:12px 0 14px;">
+        ${renderQrSvg(url, 150)}
+        <div style="padding:6px 10px; border-radius:6px; background:#0b0f17; border:1px solid var(--border); font-family:var(--font-mono); font-size:11.5px; color:var(--brass); word-break:break-all; user-select:all; -webkit-user-select:all;">${url}</div>
+      </div>`);
+  }
+
+  async function joinOnlineRoom(code, fromLink = false) {
+    const status = document.getElementById('onlineStatusBox');
+    // Someone who came from an invite link is not looking at the status line, so show them a dialog
+    const linkFailed = reason => {
+      if (!fromLink) return;
+      setRoomInUrl(null);
+      showModal('COULD NOT JOIN THIS MATCH', `${reason} Ask your friend for a new link. The tutorial takes 30 seconds if you want to warm up.`, [
+        { label: 'Play the tutorial', primary: true, onClick: () => { hideModal(); startPlayableTutorial(); } },
+        { label: 'Lobby', primary: false, onClick: () => hideModal() }
+      ]);
+    };
+    if (fromLink && !NetworkAdapter.connected) showModal(`JOINING ROOM ${code}`, 'Connecting you to the match. This can take up to a minute...', []);
+    if (!(await waitForServer())) {
+      linkFailed('The server did not answer.');
       return;
     }
     try {
@@ -3495,6 +3599,7 @@
       STATE.spectatorCount = 0;
       const name = document.getElementById('playerNameInput').value.trim() || 'Challenger';
       const data = await NetworkAdapter.joinRoom(code, name);
+      setRoomInUrl(data.code);
       STATE.mode = 'online';
       STATE.localPlayerNum = data.playerNum || 2;
       STATE.playerCount = data.maxPlayers || 2;
@@ -3528,24 +3633,20 @@
       } else {
         const names = Object.values(STATE.playerNames).join(', ');
         showModal(`ROOM ${data.code} — WAITING (${data.joinedCount}/${data.maxPlayers})`, `Joined: ${names}. Waiting for remaining commanders to join...`, [
+          { label: '🔗 Invite link', primary: true, onClick: () => showInviteCard(data.code) },
           { label: 'Leave Room', primary: false, onClick: () => { hideModal(); leaveToLobby(true); } }
         ]);
       }
     } catch (err) {
       status.textContent = err.message;
       status.style.color = 'var(--crit)';
+      linkFailed(`${err.message}.`);
     }
   }
 
   async function watchOnlineRoom(code) {
     const status = document.getElementById('onlineStatusBox');
-    if (!NetworkAdapter.connected) {
-      if (status) {
-        status.textContent = 'Connect to the online server to spectate matches.';
-        status.style.color = 'var(--warn)';
-      }
-      return;
-    }
+    if (!(await waitForServer())) return;
     try {
       Sound.click();
       const viewerName = document.getElementById('playerNameInput').value.trim() || 'Spectator';
@@ -3593,13 +3694,9 @@
     }
   }
 
-  document.getElementById('createRoomBtn').addEventListener('click', async () => {
+  async function hostOnlineRoom() {
     const status = document.getElementById('onlineStatusBox');
-    if (!NetworkAdapter.connected) {
-      status.textContent = 'Start "Start FRACTURE Server.command" and open http://localhost:3000 first.';
-      status.style.color = 'var(--warn)';
-      return;
-    }
+    if (!(await waitForServer())) return;
     try {
       Sound.click();
       STATE.isSpectator = false;
@@ -3613,13 +3710,28 @@
       const data = await NetworkAdapter.createRoom(hostName, STATE.poolHP, STATE.mapId, STATE.playerCount, STATE.winMode, STATE.suddenDeath);
       STATE.roomCode = data.code;
       STATE.mode = 'online';
-      status.innerHTML = `Room <strong style="color:var(--brass); font-size:13px;">${data.code}</strong> created (${data.poolHP} HP · ${STATE.playerCount}P · ${MAPS[STATE.mapId].name}) — share this code!`;
+      setRoomInUrl(data.code);
+      status.innerHTML = `Room <strong style="color:var(--brass); font-size:13px;">${data.code}</strong> is open (${data.poolHP} HP · ${STATE.playerCount}P · ${MAPS[STATE.mapId].name}). <button type="button" id="inviteLinkBtn" style="padding:3px 9px; font-size:11px; border-color:var(--brass); color:var(--brass);">🔗 Invite link</button>`;
       status.style.color = 'var(--good)';
+      document.getElementById('inviteLinkBtn').addEventListener('click', () => { Sound.click(); showInviteCard(data.code); });
+      showInviteCard(data.code);
     } catch (err) {
       status.textContent = err.message;
       status.style.color = 'var(--crit)';
     }
+  }
+  document.getElementById('createRoomBtn').addEventListener('click', hostOnlineRoom);
+  document.getElementById('challengeFriendBtn').addEventListener('click', () => {
+    const modeSel = document.getElementById('modeSelect');
+    modeSel.value = 'online';
+    modeSel.dispatchEvent(new Event('change')); // opens the online panel, where the room status shows
+    document.getElementById('onlinePanel').scrollIntoView?.({ block: 'center' });
+    hostOnlineRoom();
   });
+  // A free Render server sleeps after 15 quiet minutes, which would drop a host still waiting for a friend
+  setInterval(() => {
+    if (STATE.roomCode) NetworkAdapter.updatePresenceName(document.getElementById('playerNameInput').value.trim() || 'Commander');
+  }, 300000);
 
   document.getElementById('joinRoomBtn').addEventListener('click', () => {
     const code = document.getElementById('joinCodeInput').value.trim();
@@ -3695,6 +3807,7 @@
     STATE.localPlayerNum = data.playerNum || 1;
     STATE.playerCount = 2;
     STATE.roomCode = data.code;
+    setRoomInUrl(data.code);
     STATE.poolHP = data.poolHP || 100;
     STATE.winMode = data.winMode === 'conduit' ? 'conduit' : 'elimination';
     STATE.suddenDeath = Boolean(data.suddenDeath);
@@ -3713,10 +3826,7 @@
 
   document.getElementById('quickMatchBtn')?.addEventListener('click', async () => {
     const status = document.getElementById('onlineStatusBox');
-    if (!NetworkAdapter.connected) {
-      if (status) { status.textContent = 'Connect to the online server to use Quick Match.'; status.style.color = 'var(--warn)'; }
-      return;
-    }
+    if (!(await waitForServer())) return;
     Sound.click();
     if (NetworkAdapter.inQueue) {
       await NetworkAdapter.cancelQuickMatch();
@@ -4821,8 +4931,12 @@
   };
 
   const CUSTOM_PORTRAITS = {};
-  function probeCustomPortraits() {
+  async function probeCustomPortraits() {
     if (typeof Image === 'undefined') return;
+    let available = null; // stays null when opened as a local file: no server to ask, so every name is tried
+    if (NetworkAdapter.isServer) {
+      try { available = new Set((await (await fetch(`${API_BASE}/api/portraits`)).json()).files); } catch (_) { return; }
+    }
     const roles = ['vanguard', 'striker', 'arcanist', 'catalyst', 'saboteur'];
     const variants = [
       { suffix: '', tierKey: 'base' },
@@ -4834,7 +4948,9 @@
       CUSTOM_PORTRAITS[role] = CUSTOM_PORTRAITS[role] || {};
       variants.forEach(v => {
         exts.forEach(ext => {
-          const url = `assets/portraits/${role}${v.suffix}.${ext}`;
+          const file = `${role}${v.suffix}.${ext}`;
+          if (available && !available.has(file)) return;
+          const url = `assets/portraits/${file}`;
           const img = new Image();
           img.onload = () => {
             if (!CUSTOM_PORTRAITS[role][v.tierKey]) {
@@ -5066,7 +5182,8 @@
     const tColor = getPlayerColor(target.owner);
 
     // Dock top-left when target sits in bottom-right quadrant so board target stays uncovered
-    const dockTopLeft = target.r >= Math.floor(ROWS / 2) && target.c >= Math.floor(COLS / 2);
+    // (phones: the card is full width, so only the row matters)
+    const dockTopLeft = target.r >= Math.floor(ROWS / 2) && (window.innerWidth <= 920 || target.c >= Math.floor(COLS / 2));
     el.classList.toggle('dock-top-left', dockTopLeft);
 
     if (mode === 'transfuse') {
@@ -5159,7 +5276,7 @@
     const keepPct = Math.round((tAfterHP / target.maxHP) * 100);
     const lossPct = Math.round(((target.hp - tAfterHP) / target.maxHP) * 100);
     const hdrTitle = isArmed
-      ? '🎯 ARMED — CLICK TARGET TO ROLL 2D6'
+      ? (STATE.lastInputTouch ? '🎯 TAP THE TARGET AGAIN TO STRIKE' : '🎯 ARMED — CLICK TARGET TO ROLL 2D6')
       : (mode === 'execute' ? '▲ EXECUTE FORECAST · 2 AP' : (mode === 'overcharge' ? '✦ OVERCHARGE FORECAST · 2 AP' : '⚔ SPLIT DUEL FORECAST · 2 AP'));
     const hdrColor = isArmed ? '#facc15' : (mode === 'overcharge' ? '#c084fc' : (mode === 'execute' ? '#fbbf24' : 'var(--brass)'));
 
@@ -5232,7 +5349,7 @@
       const hUnit = unitAt(STATE.hoverCell.r, STATE.hoverCell.c);
       if (hUnit) {
         if (STATE.actionMode === 'normal' && hUnit.owner !== sel.owner && canUnitAttack(sel) && getAttackableTargets(sel).includes(hUnit)) {
-          renderDuelForecast(sel, hUnit, 'attack', STATE.confirmAttacks && STATE.pendingAttackTargetId === hUnit.id);
+          renderDuelForecast(sel, hUnit, 'attack', (STATE.confirmAttacks || STATE.lastInputTouch) && STATE.pendingAttackTargetId === hUnit.id);
           return;
         }
         if (STATE.actionMode === 'special' && STATE.ap >= 2) {
@@ -5714,6 +5831,7 @@
 
     if (STATE.mode === 'tutorial' && STATE.tutorialStep === 2 && attacker.owner === 1) {
       STATE.tutorialStep = 3;
+      if (window.innerWidth <= 920) setMobileBattleTab('hand'); // step 3 is a card, and phones keep those in a closed tab
     }
     checkVictory();
     if (STATE.mode === 'online' && !isRemote) {
@@ -6284,7 +6402,7 @@
       const underPar = STATE.turn <= cfg.parTurns;
       const blocks = Math.max(1, Math.min(5, Math.round((hpLeft / cfg.poolHP) * 5)));
       const bar = '🟦'.repeat(blocks) + '⬜'.repeat(5 - blocks);
-      dailyShareText = `FRACTURE Daily ${cfg.dateStr} (${cfg.mapName})\nVictory in ${STATE.turn}T (Par ${cfg.parTurns}${underPar ? ' ★' : ''}) · ${hpLeft}/${cfg.poolHP} HP left · ${wStyle}\n${bar}${rec.streak > 1 ? ` · 🔥${rec.streak} streak` : ''}\nhttps://fracture-online.onrender.com`;
+      dailyShareText = `FRACTURE Daily ${cfg.dateStr} (${cfg.mapName})\nVictory in ${STATE.turn}T (Par ${cfg.parTurns}${underPar ? ' ★' : ''}) · ${hpLeft}/${cfg.poolHP} HP left · ${wStyle}\n${bar}${rec.streak > 1 ? ` · 🔥${rec.streak} streak` : ''}\nhttps://fracture-online.onrender.com/?src=daily`;
       dailyNote = ` Daily Skirmish cleared${underPar ? ' under Par ★' : ''} (Streak: ${rec.streak})!`;
     }
 
@@ -9198,6 +9316,26 @@
       return rig;
     }
 
+    // Bouncing gold arrow over the tile the tutorial wants tapped. Flat tile highlights vanish under conduits and unit bases.
+    let tutorialArrow = null;
+    function updateTutorialArrow(now) {
+      const step = STATE.mode === 'tutorial' && !STATE.gameOver ? STATE.tutorialStep : 0;
+      if (tutorialArrow) tutorialArrow.visible = step === 1 || step === 2;
+      if (step !== 1 && step !== 2) return;
+      if (!tutorialArrow) {
+        const THREE = window.THREE;
+        tutorialArrow = new THREE.Mesh(
+          new THREE.ConeGeometry(0.2, 0.42, 4),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15, depthTest: false, transparent: true })
+        );
+        tutorialArrow.rotation.x = Math.PI; // point down
+        tutorialArrow.renderOrder = 999;
+        scene.add(tutorialArrow);
+      }
+      const { x, z } = gridToWorld(1, step === 1 ? 3 : 4);
+      tutorialArrow.position.set(x, (step === 1 ? 0.75 : 1.4) + Math.abs(Math.sin(now * 3)) * 0.2, z);
+    }
+
     function updateTacticalOverlays(now) {
       const sel = STATE.units.find(u => u.id === STATE.selectedUnitId && u.alive);
       const myTurn = isMyTurn() && !STATE.gameOver;
@@ -9570,6 +9708,7 @@
       }
 
       updateTacticalOverlays(now);
+      updateTutorialArrow(now);
       syncMines3d(now);
 
       // Sync Living Units & Remove Felled Units
@@ -10019,6 +10158,7 @@
       : (STATE.mode === 'online' ? (isMyTurn() ? (isPhoneHud ? ' · YOU' : ' (YOUR TURN)') : (isPhoneHud ? ' · FOE' : ' (OPPONENT)')) : '');
     document.getElementById('turnLabel').textContent = (STATE.gameOver && STATE.winnerName)
       ? (isPhoneHud ? `WIN: ${shortCommanderLabel(STATE.winnerOwner || 1, 12).toUpperCase()}` : `MATCH OVER — ${STATE.winnerName.toUpperCase()} WINS`)
+      : (isPhoneHud && window.innerWidth <= 560) ? (STATE.isSpectator || STATE.mode === 'hotseat' ? `P${STATE.activePlayer} TURN` : isMyTurn() ? 'YOUR TURN' : STATE.mode === 'ai' ? 'AI TURN' : 'FOE TURN')
       : (isPhoneHud ? `T${STATE.turn} · ${shortCommanderLabel(STATE.activePlayer, 13).toUpperCase()}${suffix}` : `TURN ${STATE.turn} — ${activeName.toUpperCase()}${suffix}`);
     document.getElementById('turnDot').style.background = getPlayerVar(STATE.activePlayer);
     const undoBtn = document.getElementById('undoMoveBtn');
@@ -10042,6 +10182,9 @@
         }
         cpBadge.style.display = 'inline-block';
         cpBadge.textContent = `◆ CP: ${parts.join(' · ')}`;
+        if (isPhoneHud && window.innerWidth <= 560) { // no room for names: scores in player colours
+          cpBadge.innerHTML = '◆ ' + parts.map((_, i) => `<span style="color:${getPlayerVar(i + 1)}">${Number(STATE.controlPoints?.[i + 1]) || 0}</span>`).join(':');
+        }
       } else {
         cpBadge.style.display = 'none';
       }
@@ -10111,11 +10254,12 @@
     // Banner for tutorial, targeting mode, or Turn-1 Free Deploy
     const banner = document.getElementById('boardBanner');
     if (STATE.mode === 'tutorial' && STATE.tutorialStep) {
+      const touch = STATE.lastInputTouch || window.matchMedia('(pointer: coarse)').matches;
       const tutPrompts = {
-        1: 'TUTORIAL 1/4: Click the pulsing gold CONDUIT tile (4,2) to move AEGIS-01 (+2 ATK & +1 RNG · 1 AP)',
-        2: 'TUTORIAL 2/4: Click the pulsing enemy TALON-01 to strike (2 AP · rolls 2d6)',
+        1: `TUTORIAL 1/4: ${touch ? 'Tap' : 'Click'} the marked gold CONDUIT tile to move AEGIS-01 (+2 ATK & +1 RNG · 1 AP)`,
+        2: touch ? 'TUTORIAL 2/4: Tap the marked enemy, then tap it again to strike (2 AP)' : 'TUTORIAL 2/4: Click the marked enemy TALON-01 to strike (2 AP · rolls 2d6)',
         3: 'TUTORIAL 3/4: Tap ⚡ PLAY on "Trap: Deflect (-4 HP)" below — Blood Cards cost 0 AP!',
-        4: 'TUTORIAL 4/4: Press END TURN [Space] above to watch your Secret Trap spring!',
+        4: `TUTORIAL 4/4: Press END TURN${touch ? '' : ' [Space]'} above to watch your Secret Trap spring!`,
         5: 'ENEMY TURN: Watch Training Drone strike into your armed Secret Deflect Trap!'
       };
       banner.textContent = tutPrompts[STATE.tutorialStep] || '';
@@ -10867,6 +11011,7 @@
       lines.push('★ Key Moments:');
       hi.forEach(e => lines.push(`  • [T${e.turn} ${e.tag}] ${e.text}`));
     }
+    lines.push(`Play free in your browser: ${getCanonicalCloudUrl()}/?src=recap`);
     return lines.join('\n');
   }
 
@@ -11254,9 +11399,9 @@
     document.getElementById('callsignOverlay').classList.remove('active');
     NetworkAdapter.init();
     const hasDeepLinkOnGate = typeof location !== 'undefined' && (new URLSearchParams(location.search || '').get('qr') === '1' || Boolean(new URLSearchParams(location.search || '').get('room')));
-    try {
-      if (!localStorage.getItem(TUT_KEY) && !hasDeepLinkOnGate) openTutorial(0);
-    } catch (_) {}
+    let seenTutorial = null; // stays null when the browser blocks storage, e.g. inside another site's frame
+    try { seenTutorial = localStorage.getItem(TUT_KEY); } catch (_) {}
+    if (!seenTutorial && !hasDeepLinkOnGate) openTutorial(0);
     applyStartupDeepLinks();
   });
 
@@ -11275,7 +11420,8 @@
         'Guided Blood Hand Redesign: Every Blood Card now shows a clear 0-AP Type Badge, live Who-Pays HP preview (e.g., AEGIS 30→25 HP), plain-English availability, auto-payer selection, a 1-Tap Guided Cast & Enemy Target Bar right above your hand, celebratory on-board toasts, and a ? HOW IT WORKS quick guide.',
         'Fullscreen iPhone Home Screen App & QR Launcher (📱 PHONE QR): Custom obsidian-and-brass FRACTURE iOS icon, Web App Manifest + Service Worker, seamless Dynamic Island / safe-area topbar bleed, and in-game QR codes for Home Wi-Fi or Live Cloud URL with automatic ?room=CODE match deep-links.',
         'Mobile Vibration & iPhone Taptic Haptics (HAPTICS: ON/OFF): Subtle physical tactile feedback for 2d6 dice rolls, Heavy hits, 12 CRITICAL FRACTURE! impacts, eliminations, and 0-AP Blood Card casts via both Web Vibration and iOS Safari Taptic switch pulses.',
-        'Victory Battle Recap & Turning-Point Scrubber (📊 RECAP): Post-match Victory screen now plots a live Squad HP Momentum SVG curve, auto-detects the match Turning Point, highlights key 12 CRITs, Blood Card plays, Traps/Mines, and KOs, and lets you filter Turn-by-Turn, Copy Recap, or toggle 👁 Board / 📊 RECAP.'
+        'Victory Battle Recap & Turning-Point Scrubber (📊 RECAP): Post-match Victory screen now plots a live Squad HP Momentum SVG curve, auto-detects the match Turning Point, highlights key 12 CRITs, Blood Card plays, Traps/Mines, and KOs, and lets you filter Turn-by-Turn, Copy Recap, or toggle 👁 Board / 📊 RECAP.',
+        'Secret Traps stay secret: Ambush now costs 4 HP like Deflect and Counter-Ward, so the HP you pay no longer tells your rival which trap you armed.'
       ]
     },
     {
@@ -11693,6 +11839,7 @@
   }
 
   function getCanonicalCloudUrl() {
+    if (SHARE_BASE) return SHARE_BASE;
     const og = document.querySelector('meta[property="og:url"]')?.getAttribute('content') || '';
     if (typeof location !== 'undefined' && location.protocol.startsWith('http') && !/^(localhost|127\.|192\.168\.|10\.|172\.)/.test(location.hostname || '')) {
       return location.origin;
@@ -11729,7 +11876,7 @@
     const homeScreenGuideHtml = standaloneNow
       ? `<div style="margin-top:10px; padding:7px 11px; border-radius:7px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.38); font-family:var(--font-mono); font-size:11px; color:var(--good);">✓ FULLSCREEN HOME SCREEN APP ACTIVE</div>`
       : `<div style="margin-top:11px; width:100%; max-width:340px; display:flex; align-items:center; gap:10px; text-align:left; padding:8px 10px; border-radius:8px; background:#0f141e; border:1px solid var(--border);">
-           <img src="/apple-touch-icon.png" alt="FRACTURE Icon" width="40" height="40" style="border-radius:9px; flex-shrink:0; border:1px solid rgba(212,163,89,0.45);" onerror="this.style.display='none'" />
+           <img src="${API_BASE}/apple-touch-icon.png" alt="FRACTURE Icon" width="40" height="40" style="border-radius:9px; flex-shrink:0; border:1px solid rgba(212,163,89,0.45);" onerror="this.style.display='none'" />
            <div style="font-size:11.5px; line-height:1.38; color:var(--muted);">
              <strong style="color:var(--ink); display:block; margin-bottom:2px;">📲 Save Fullscreen App to Home Screen</strong>
              In Safari, tap <strong>Share [↑]</strong> → <strong>Add to Home Screen</strong> to launch fullscreen with your custom FRACTURE icon.
@@ -11780,7 +11927,7 @@
     try {
       window.matchMedia?.('(display-mode: standalone)')?.addEventListener?.('change', syncStandalone);
     } catch (_) {}
-    if ('serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.startsWith('ht')) {
+    if (!API_BASE && 'serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.startsWith('ht')) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
       });
@@ -11806,7 +11953,7 @@
       }
       const roomInp = document.getElementById('joinCodeInput');
       if (roomInp) roomInp.value = roomParam;
-      setTimeout(() => joinOnlineRoom(roomParam), 450);
+      setTimeout(() => joinOnlineRoom(roomParam, true), 450);
     }
   }
 
@@ -11829,7 +11976,9 @@
   } else {
     const gateOverlay = document.getElementById('callsignOverlay');
     gateOverlay.classList.add('active');
-    setTimeout(() => document.getElementById('callsignGateInput')?.focus(), 50);
+    const gateInput = document.getElementById('callsignGateInput');
+    gateInput.value = randomCallsign();
+    setTimeout(() => { gateInput.focus(); gateInput.select(); }, 50);
   }
 })();
 </script>

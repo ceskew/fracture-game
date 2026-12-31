@@ -195,6 +195,14 @@ async function runUiSuite(check) {
   const prePushPath = path.join(ROOT, '.githooks', 'pre-push');
   check(fs.existsSync(prePushPath) && fs.readFileSync(prePushPath, 'utf8').includes('tests/run-all.js'), '.githooks/pre-push wired to unified test runner');
 
+  const previewImage = (htmlSource.match(/property="og:image" content="https:\/\/[^/"]+\/([^"]+)"/) || [])[1];
+  check(Boolean(previewImage) && fs.existsSync(path.join(ROOT, previewImage)), 'Link preview image exists');
+
+  require('child_process').execFileSync(process.execPath, ['tools/build.js', 'web'], { cwd: ROOT, env: { ...process.env, PAGE_URL: 'https://example.com/game/', FRACTURE_SERVER: 'https://server.example' } });
+  const webPage = fs.readFileSync(path.join(ROOT, 'dist', 'web', 'index.html'), 'utf8');
+  check(webPage.includes('window.FRACTURE_API_BASE = "https://server.example"') && webPage.includes('window.FRACTURE_PAGE_URL = "https://example.com/game"'), 'Web build plays online through the game server and shares its own address');
+  check(!/(?:src|href)="\/(?!\/)/.test(webPage) && fs.existsSync(path.join(ROOT, 'dist', 'web', previewImage)), 'Web build works from a subfolder and ships its preview image');
+
   // 2. PNG icon dimensions & opaque RGB header check
   const expectedIcons = [
     ['apple-touch-icon.png', 180, 180],
@@ -260,6 +268,30 @@ async function runUiSuite(check) {
   check(STATE.replayIndex === 0 && STATE.units.filter(u => u.owner === 2).every(u => u.alive), 'Replay Stepper Jump-to-Start revives eliminated units at Turn-1 positions');
   stepBoardReplay(1);
   check(STATE.replayIndex === 1, 'Replay Stepper Next advances turn index');
+
+  // A rival sees the log, the floating numbers and every unit's HP, so arming any trap has to look the same
+  const { api: arming } = createSimVM();
+  arming.STATE.mapId = 'timberline';
+  arming.applySplitPreset(2, 1);
+  arming.buildAISquad();
+  arming.startBattle();
+  const trapPayer = arming.STATE.units[0];
+  const rivalViews = arming.CARD_CATALOG.filter(c => c.target === 'trap').map(card => {
+    trapPayer.hp = trapPayer.maxHP;
+    arming.STATE.floatingTexts = [];
+    arming.STATE.stats[trapPayer.owner].blood = 0;
+    arming.STATE.activePlayer = trapPayer.owner;
+    arming.STATE.hands[trapPayer.owner] = [card];
+    const logged = arming.STATE.battleEvents.length;
+    arming.playBloodCard(0, trapPayer, null, true);
+    return JSON.stringify([
+      trapPayer.hp,
+      arming.STATE.stats[trapPayer.owner].blood,
+      arming.STATE.floatingTexts.map(f => f.text),
+      arming.STATE.battleEvents.slice(logged).map(e => e.text)
+    ]);
+  });
+  check(rivalViews.length === 3 && new Set(rivalViews).size === 1, 'Arming any Secret Trap looks the same to a rival');
 
   // 6. Zero-IP policy scrub across repository files (encoded tokens so test file itself remains clean)
   const encodedBanned = [
@@ -696,7 +728,26 @@ async function runPvpSuite(check) {
     // 1. Static, PWA & Path Traversal Guard
     check((await apiReq('GET', '/')).status === 200, 'GET / serves FRACTURE.html');
     check((await apiReq('GET', '/manifest.webmanifest')).status === 200, 'GET /manifest.webmanifest returns 200');
+    check((await apiReq('HEAD', '/')).status === 200, 'HEAD / answers link checkers and uptime monitors');
     check((await apiReq('GET', '/assets/..%2Fserver.js')).status === 403, 'Path traversal blocked with 403');
+
+    // 1a. Player text cannot carry markup, the shared leaderboard has no public reset, the itch.io build may call the API
+    const host = openSSE('host-tab', '<i title="x">Host</i>');
+    const tagged = await apiReq('POST', '/api/rooms', { hostName: '<b id="x">Al</b>', clientId: 'host-tab' });
+    check(!/[<>"]/.test(tagged.json.hostName) && !JSON.stringify(host.events.map(e => e.data)).includes('<'), 'Player names reach other players without markup');
+    check((await apiReq('POST', '/api/leaderboard/reset', {})).status === 403, 'Leaderboard reset needs the admin key');
+    const preflight = await apiReq('OPTIONS', '/api/rooms');
+    check(preflight.status === 204 && preflight.headers['Access-Control-Allow-Headers'] === 'Content-Type' && tagged.headers['Access-Control-Allow-Origin'] === '*', 'API answers cross-origin browsers');
+    check(Array.isArray((await apiReq('GET', '/api/portraits')).json.files), 'GET /api/portraits lists portrait files');
+
+    // 1b. A host whose page slept while the friend joined is told about it on reconnect
+    host.close();
+    await apiReq('POST', `/api/rooms/${tagged.json.code}/join`, { playerName: 'Bo', clientId: 'friend-tab' });
+    const hostBack = openSSE('host-tab', 'Al', tagged.json.code);
+    check(hostBack.events.some(e => e.event === 'room_joined' && e.data.p2Name === 'Bo'), 'Returning host learns that the friend joined');
+    hostBack.close();
+    await apiReq('POST', `/api/rooms/${tagged.json.code}/leave`, { clientId: 'host-tab' });
+    await apiReq('POST', `/api/rooms/${tagged.json.code}/leave`, { clientId: 'friend-tab' });
 
     // 2. 1v1 Quick Match + Spectator Secret Trap Redaction + ELO
     const p1 = spawnClient('Alpha'), p2 = spawnClient('Bravo'), sp = spawnClient('Caster');
