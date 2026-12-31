@@ -179,6 +179,22 @@ function getRoomPlayerNames(room) {
   return names;
 }
 
+function roomJoinedPayload(room) {
+  const playerNames = getRoomPlayerNames(room);
+  return {
+    code: room.code,
+    poolHP: room.poolHP,
+    mapId: room.mapId,
+    winMode: room.winMode || 'elimination',
+    suddenDeath: Boolean(room.suddenDeath),
+    maxPlayers: room.maxPlayers || 2,
+    playerNames,
+    p1Name: playerNames[1] || 'Player 1',
+    p2Name: playerNames[2] || 'Player 2',
+    readySeats: Object.keys(room.squads).map(Number)
+  };
+}
+
 function getOnlinePlayersSummary() {
   const list = [];
   for (const [id, c] of clients.entries()) {
@@ -259,6 +275,12 @@ function getLiveMatchesSummary() {
 /* ============================================================================
    3. HTTP REQUEST HELPERS
    ============================================================================ */
+// The client builds much of its UI as HTML, so names, chat and match data from players
+// are swapped to look-alike characters here, at the one place all of it comes in.
+function plainText(value) {
+  return typeof value === 'string' ? value.replace(/</g, '‹').replace(/>/g, '›').replace(/"/g, '”') : value;
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -271,7 +293,7 @@ function readBody(req) {
     });
     req.on('end', () => {
       try {
-        resolve(raw ? JSON.parse(raw) : {});
+        resolve(raw ? JSON.parse(raw, (_, value) => plainText(value)) : {});
       } catch (e) {
         reject(new Error('Invalid JSON'));
       }
@@ -283,7 +305,8 @@ function readBody(req) {
 function json(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*'
   });
   res.end(JSON.stringify(data));
 }
@@ -294,6 +317,7 @@ function json(res, status, data) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
+  if (req.method === 'HEAD' && pathname !== '/api/stream') req.method = 'GET'; // link checkers and uptime monitors; Node leaves the body out
 
   // Handle favicon requests cleanly without 404
   if (req.method === 'GET' && pathname === '/favicon.ico') {
@@ -416,6 +440,25 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Browsers ask first before the itch.io build may POST JSON here
+  if (req.method === 'OPTIONS' && pathname.startsWith('/api/')) {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Max-Age': '86400'
+    });
+    res.end();
+    return;
+  }
+
+  // Which painted portraits exist, so browsers don't request 45 guessed file names on every visit
+  if (req.method === 'GET' && pathname === '/api/portraits') {
+    let files = [];
+    try { files = fs.readdirSync(path.join(DIR, 'assets', 'portraits')); } catch (_) {}
+    return json(res, 200, { files });
+  }
+
   // Health check
   if (req.method === 'GET' && pathname === '/api/health') {
     const lip = getLocalIP();
@@ -432,11 +475,12 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no'
+      'X-Accel-Buffering': 'no',
+      'Access-Control-Allow-Origin': '*'
     });
     res.write(': connected\n\n');
 
-    const cleanName = String(url.searchParams.get('name') || 'Commander').trim().slice(0, 18) || 'Commander';
+    const cleanName = plainText(url.searchParams.get('name') || 'Commander').trim().slice(0, 18) || 'Commander';
     const prevClient = clients.get(clientId);
     if (prevClient && prevClient.roomCode && prevClient.roomCode !== roomCode && rooms.has(prevClient.roomCode)) {
       const oldRoom = rooms.get(prevClient.roomCode);
@@ -469,6 +513,9 @@ const server = http.createServer(async (req, res) => {
           activePlayer: rm.activePlayer,
           snapshot: isSpec ? sanitizeSnapshotForSpectator(rm.state) : rm.state
         });
+      } else if (rm.status === 'drafting' && !isSpec && Object.values(rm.players).some(p => p && p.clientId === clientId)) {
+        // Their friend joined while this player's page was in the background, so they missed the announcement
+        sendSSE(res, 'room_joined', roomJoinedPayload(rm));
       }
     }
     broadcastPresence();
@@ -656,6 +703,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, result);
     }
     if (req.method === 'POST' && pathname === '/api/leaderboard/reset') {
+      const { key } = await readBody(req);
+      if (!process.env.ADMIN_KEY || key !== process.env.ADMIN_KEY) return json(res, 403, { error: 'Admin key required' });
       leaderboard = DEFAULT_LEADERBOARD.map(r => ({ ...r }));
       saveLeaderboard(leaderboard);
       broadcastAll('leaderboard_update', { board: leaderboard });
@@ -835,18 +884,7 @@ const server = http.createServer(async (req, res) => {
         broadcastAll('rooms_update', { rooms: getOpenRoomsSummary(), liveMatches: getLiveMatchesSummary() });
         broadcastPresence();
         if (allJoined) {
-          broadcastRoom(code, 'room_joined', {
-            code,
-            poolHP: room.poolHP,
-            mapId: room.mapId,
-            winMode: room.winMode || 'elimination',
-            suddenDeath: Boolean(room.suddenDeath),
-            maxPlayers: maxP,
-            playerNames,
-            p1Name: playerNames[1] || 'Player 1',
-            p2Name: playerNames[2] || 'Player 2',
-            readySeats: Object.keys(room.squads).map(Number)
-          });
+          broadcastRoom(code, 'room_joined', roomJoinedPayload(room));
         } else {
           broadcastRoom(code, 'room_waiting', {
             code,

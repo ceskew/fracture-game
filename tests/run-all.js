@@ -195,6 +195,9 @@ async function runUiSuite(check) {
   const prePushPath = path.join(ROOT, '.githooks', 'pre-push');
   check(fs.existsSync(prePushPath) && fs.readFileSync(prePushPath, 'utf8').includes('tests/run-all.js'), '.githooks/pre-push wired to unified test runner');
 
+  const previewImage = (htmlSource.match(/property="og:image" content="https:\/\/[^/"]+\/([^"]+)"/) || [])[1];
+  check(Boolean(previewImage) && fs.existsSync(path.join(ROOT, previewImage)), 'Link preview image exists');
+
   // 2. PNG icon dimensions & opaque RGB header check
   const expectedIcons = [
     ['apple-touch-icon.png', 180, 180],
@@ -696,6 +699,24 @@ async function runPvpSuite(check) {
     check((await apiReq('GET', '/')).status === 200, 'GET / serves FRACTURE.html');
     check((await apiReq('GET', '/manifest.webmanifest')).status === 200, 'GET /manifest.webmanifest returns 200');
     check((await apiReq('GET', '/assets/..%2Fserver.js')).status === 403, 'Path traversal blocked with 403');
+
+    // 1a. Player text cannot carry markup, the shared leaderboard has no public reset, the itch.io build may call the API
+    const host = openSSE('host-tab', '<i title="x">Host</i>');
+    const tagged = await apiReq('POST', '/api/rooms', { hostName: '<b id="x">Al</b>', clientId: 'host-tab' });
+    check(!/[<>"]/.test(tagged.json.hostName) && !JSON.stringify(host.events.map(e => e.data)).includes('<'), 'Player names reach other players without markup');
+    check((await apiReq('POST', '/api/leaderboard/reset', {})).status === 403, 'Leaderboard reset needs the admin key');
+    const preflight = await apiReq('OPTIONS', '/api/rooms');
+    check(preflight.status === 204 && preflight.headers['Access-Control-Allow-Headers'] === 'Content-Type' && tagged.headers['Access-Control-Allow-Origin'] === '*', 'API answers cross-origin browsers');
+    check(Array.isArray((await apiReq('GET', '/api/portraits')).json.files), 'GET /api/portraits lists portrait files');
+
+    // 1b. A host whose page slept while the friend joined is told about it on reconnect
+    host.close();
+    await apiReq('POST', `/api/rooms/${tagged.json.code}/join`, { playerName: 'Bo', clientId: 'friend-tab' });
+    const hostBack = openSSE('host-tab', 'Al', tagged.json.code);
+    check(hostBack.events.some(e => e.event === 'room_joined' && e.data.p2Name === 'Bo'), 'Returning host learns that the friend joined');
+    hostBack.close();
+    await apiReq('POST', `/api/rooms/${tagged.json.code}/leave`, { clientId: 'host-tab' });
+    await apiReq('POST', `/api/rooms/${tagged.json.code}/leave`, { clientId: 'friend-tab' });
 
     // 2. 1v1 Quick Match + Spectator Secret Trap Redaction + ELO
     const p1 = spawnClient('Alpha'), p2 = spawnClient('Bravo'), sp = spawnClient('Caster');
