@@ -1367,10 +1367,17 @@
     .die-face { width: 26px; height: 26px; padding: 3px; }
     .roll-toast { top: 6px; right: 6px; max-width: 220px; font-size: 10.5px; padding: 5px 8px; }
     /* .board-wrap prefix: the desktop rules further down would otherwise win and stretch the card over the board */
-    .board-wrap .duel-forecast { left: 6px; right: 6px; top: auto; bottom: 6px; width: auto; padding: 6px 8px; }
+    .board-wrap .duel-forecast { left: 6px; right: 6px; top: auto; bottom: 6px; width: auto; padding: 4px 8px; }
     .board-wrap .duel-forecast.dock-top-left { left: 6px; right: 6px; top: 6px; bottom: auto; }
     .board-wrap .df-tags { display: none; }
-    .board-wrap .df-rolls { margin-top: 4px; padding-top: 4px; }
+    /* Compact card: on the smallest phones the full one hides the fighter being attacked */
+    .board-wrap .df-unit-top > :not(.df-unit-meta), .board-wrap .df-unit-sub,
+    .board-wrap .df-hdr span + span:not(.df-lethal-pill) { display: none; }
+    .board-wrap .df-hdr { padding-bottom: 2px; margin-bottom: 3px; line-height: 1.25; white-space: nowrap; }
+    .board-wrap .df-side { gap: 2px; }
+    .board-wrap .df-unit-name, .board-wrap .df-hp-nums { line-height: 1.2; }
+    .board-wrap .df-rolls { margin-top: 3px; padding-top: 3px; line-height: 1.2; }
+    .board-wrap .df-roll-cell { padding: 1px 2px; }
     .duel-forecast.visible ~ .roll-toast { display: none; } /* the card says the same, and the toast would sit on the target */
     .board-banner { white-space: normal; width: calc(100% - 16px); max-width: none; top: 6px; padding: 5px 10px; border-radius: 9px; font-size: 11px; line-height: 1.35; text-align: center; }
     .board-banner.visible ~ .roll-toast,

@@ -698,6 +698,7 @@ async function runPvpSuite(check) {
     // 1. Static, PWA & Path Traversal Guard
     check((await apiReq('GET', '/')).status === 200, 'GET / serves FRACTURE.html');
     check((await apiReq('GET', '/manifest.webmanifest')).status === 200, 'GET /manifest.webmanifest returns 200');
+    check((await apiReq('HEAD', '/')).status === 200, 'HEAD / answers link checkers and uptime monitors');
     check((await apiReq('GET', '/assets/..%2Fserver.js')).status === 403, 'Path traversal blocked with 403');
 
     // 1a. Player text cannot carry markup, the shared leaderboard has no public reset, the itch.io build may call the API
