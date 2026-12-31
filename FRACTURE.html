@@ -2158,9 +2158,9 @@
     </div>
     <h2 id="tutTitle" style="font-size:20px; margin-bottom:8px; text-align:left;"></h2>
     <div id="tutBody" style="color:var(--muted); font-size:13.5px; line-height:1.55; margin-bottom:16px;"></div>
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
       <div id="tutDots" style="display:flex; gap:6px;"></div>
-      <div style="display:flex; gap:8px;">
+      <div style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-left:auto;">
         <button class="primary" id="tutPlayDemoBtn">Play 1-Turn Demo</button>
         <button id="tutPrevBtn">Back</button>
         <button id="tutNextBtn">Next</button>
@@ -2318,7 +2318,7 @@
     <p style="font-size:13px; margin-bottom:14px;">Pick a commander name for the live online roster, PvP rooms, and ELO leaderboard.</p>
     <form id="callsignForm" style="display:flex; flex-direction:column; gap:10px;">
       <div style="display:flex; gap:6px;">
-        <input type="text" id="callsignGateInput" maxlength="18" placeholder="e.g. Kestrel, Ironwolf, Nova..." autocomplete="off" style="flex:1; padding:9px 11px; font-size:14px;" />
+        <input type="text" id="callsignGateInput" maxlength="18" placeholder="e.g. Kestrel, Ironwolf, Nova..." autocomplete="off" style="flex:1; min-width:0; padding:9px 11px; font-size:14px;" />
         <button type="button" id="callsignRandBtn" title="Generate random callsign" style="white-space:nowrap;">🎲 Random</button>
       </div>
       <div id="callsignGateErr" style="font-family:var(--font-mono); font-size:11px; color:var(--crit); display:none;">Please enter a callsign (at least 2 characters).</div>
