@@ -749,6 +749,26 @@ async function runPvpSuite(check) {
     await apiReq('POST', `/api/rooms/${tagged.json.code}/leave`, { clientId: 'host-tab' });
     await apiReq('POST', `/api/rooms/${tagged.json.code}/leave`, { clientId: 'friend-tab' });
 
+    // 1c. The lobby never sends anyone into a room its host has left, while the invite link keeps working
+    const lobby = openSSE('lobby-tab', 'Cy');
+    const leaver = openSSE('leaver-tab', 'Di');
+    const left = (await apiReq('POST', '/api/rooms', { hostName: 'Di', clientId: 'leaver-tab' })).json.code;
+    const isOffered = () => lobby.events.filter(e => e.event === 'rooms_update').pop().data.rooms.some(r => r.code === left);
+    const offeredWithHost = isOffered();
+    leaver.close();
+    await new Promise(r => setTimeout(r, 35));
+    check(offeredWithHost && !isOffered(), 'Lobby stops offering a room once its host is gone');
+    const leaverBack = openSSE('leaver-tab', 'Di', left);
+    check(isOffered(), 'Lobby offers the room again when its host returns');
+    leaverBack.close();
+    await new Promise(r => setTimeout(r, 35));
+    const viaLink = await apiReq('POST', `/api/rooms/${left}/join`, { playerName: 'Ed', clientId: 'ed-tab' });
+    const watchable = (await apiReq('GET', '/api/rooms')).json.liveMatches;
+    check(viaLink.json.playerNum === 2 && !watchable.some(m => m.code === left), 'Invite link works while the host is away, and the empty match is not offered to watch');
+    lobby.close();
+    await apiReq('POST', `/api/rooms/${left}/leave`, { clientId: 'leaver-tab' });
+    await apiReq('POST', `/api/rooms/${left}/leave`, { clientId: 'ed-tab' });
+
     // 2. 1v1 Quick Match + Spectator Secret Trap Redaction + ELO
     const p1 = spawnClient('Alpha'), p2 = spawnClient('Bravo'), sp = spawnClient('Caster');
     await Promise.all([p1.flush(), p2.flush(), sp.flush()]);
