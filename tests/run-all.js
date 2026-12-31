@@ -5,9 +5,9 @@
  * FRACTURE v5.1 — Zero-Dependency Unified Verification Runner
  *
  * Usage:
- *   npm test                         # Fast full verification (~2.5s across all 5 suites)
+ *   npm test                         # Fast full verification (~2.5s across all 6 suites)
  *   npm run test:full                # Extended 260-match AI/FFA stress burn-in + UI + PvP
- *   node tests/run-all.js --suite=ui # Run a single suite: ui | ai | warlord | ffa | pvp
+ *   node tests/run-all.js --suite=ui # Run a single suite: ui | ai | warlord | ffa | pvp | stats
  */
 
 const assert = require('assert');
@@ -529,6 +529,7 @@ async function runPvpSuite(check) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fracture-pvp-test-'));
   process.env.DATA_DIR = tmpDir;
   process.env.DISCONNECT_GRACE_MS = '20';
+  Object.assign(process.env, { STATS_RUN_START: '2000-01-01', STATS_RUN_END: '2100-01-01' });
 
   const http = require('http');
   let serverHandler = null;
@@ -761,6 +762,8 @@ async function runPvpSuite(check) {
     check(p1.api.STATE.gameOver && sig(p1.api.STATE) === sig(p2.api.STATE) && sig(p1.api.STATE) === sig(sp.api.STATE), '1v1 P1, P2, and Spectator converged on identical end state');
     const lb = (await apiReq('GET', '/api/leaderboard')).json.board;
     check(lb.some(r => r.name === 'Alpha' && r.elo !== 1200), 'Official 1v1 ELO updated on server');
+    const counted = (await apiReq('GET', '/api/stats')).json;
+    check(counted.opened === 3 && counted.activated === 2 && counted.pvp === 2, 'Both 1v1 players counted once, spectator only as a visit');
 
     // 3. 4-Player FFA Sudden Death + Hard Disconnect & Fresh-Session Reconnect
     const c4 = { 1: spawnClient('C1'), 2: spawnClient('C2'), 3: spawnClient('C3'), 4: spawnClient('C4') };
@@ -816,6 +819,114 @@ async function runPvpSuite(check) {
 }
 
 /* ============================================================================
+   SUITE 6: ANONYMOUS PLAYER COUNTER (RUN WINDOW, RETENTION & STORAGE)
+   ============================================================================ */
+async function runStatsSuite(check) {
+  const http = require('http');
+  const savedEnv = { ...process.env }, realFetch = globalThis.fetch, realError = console.error;
+  const dirs = [];
+  const freshDir = () => { dirs.push(fs.mkdtempSync(path.join(os.tmpdir(), 'fracture-stats-test-'))); return dirs[dirs.length - 1]; };
+
+  // Loads a fresh copy of server.js (= a restart) and returns a request function
+  const boot = env => {
+    Object.assign(process.env, { STATS_RUN_START: '2000-01-01', STATS_RUN_END: '2100-01-01' }, env);
+    const realCreate = http.createServer;
+    let handler = null;
+    http.createServer = h => { handler = h; return { listen() {} }; };
+    try {
+      delete require.cache[require.resolve(SERVER_PATH)];
+      require(SERVER_PATH);
+    } finally {
+      http.createServer = realCreate;
+    }
+    return (method, url, body) => new Promise(resolve => {
+      const req = Object.assign(new EventEmitter(), { method, url, headers: { host: 'localhost' } });
+      const res = {
+        writeHead(status, headers) { Object.assign(res, { status, headers }); },
+        end(text) { resolve({ status: res.status, headers: res.headers, json: JSON.parse(text) }); }
+      };
+      handler(req, res);
+      setImmediate(() => { if (body) req.emit('data', JSON.stringify(body)); req.emit('end'); });
+    });
+  };
+  const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const ping = (api, n, extra) => api('POST', '/api/ping', { id: id(n), src: 'Reddit_Tactics', ev: 'open', ...extra });
+  const stats = async api => (await api('GET', '/api/stats')).json;
+
+  try {
+    // 1. Outside the run nothing scores, but the wiring is visible
+    let api = boot({ DATA_DIR: freshDir(), STATS_RUN_START: '2099-01-01' });
+    await ping(api, 1, { ev: 'done', mode: 'ai', visit: 1 });
+    let s = await stats(api);
+    check(s.activated === 0 && s.opened === 0 && s.outsideRun === 1, 'Pings outside the run window never score');
+
+    // 2. Activation and retention rules
+    const dir = freshDir();
+    api = boot({ DATA_DIR: dir });
+    const first = await ping(api, 1);
+    check(first.status === 200 && first.headers['Access-Control-Allow-Origin'] === '*', 'Ping accepted and readable from the itch.io build');
+    check((await stats(api)).activated === 0, 'Opening the page is not an activation');
+    await ping(api, 1, { ev: 'done', mode: 'tutorial', visit: 1 });
+    await ping(api, 1, { ev: 'done', mode: 'ai', visit: 1 });
+    s = await stats(api);
+    check(s.activated === 1 && s.retained === 0, 'Finishing twice in one visit is one activation and no repeat');
+    await ping(api, 1, { ev: 'done', mode: 'ai', visit: 2 });
+    await ping(api, 2, { ev: 'done', mode: 'online', visit: 1, src: 'invite' });
+    await ping(api, 3, { ev: 'done', mode: 'hotseat', visit: 1 });
+    s = await stats(api);
+    check(s.activated === 2 && s.repeat === 1 && s.pvp === 1 && s.retained === 2, 'Later visit and online match both count as retained, hotseat does not count');
+    check(s.bySource['reddit-tactics'].opened === 2 && s.bySource['reddit-tactics'].activated === 1 && s.bySource.invite.activated === 1, 'Activations are split by source');
+    check((await api('POST', '/api/ping', { id: '../../etc', ev: 'done', mode: 'ai' })).status === 400, 'Malformed player id rejected (400)');
+    check((await stats(boot({ DATA_DIR: dir }))).activated === 2 && !s.durable, 'Local file survives a restart but is not reported as durable');
+
+    // 3. Upstash storage: survives a wiped disk, and an outage loses nothing
+    const hash = new Map();
+    let storeUp = true, lagMs = 0, writes = 0;
+    globalThis.fetch = async (url, opts) => {
+      if (!storeUp) throw new Error('store down');
+      check(url === 'https://store.test/pipeline' && opts.headers.Authorization === 'Bearer t0ken', 'Store called with its URL and token');
+      const wait = lagMs;
+      lagMs = 0; // only the first call is slow, so an unqueued later write would overtake it
+      if (wait) await new Promise(r => setTimeout(r, wait));
+      writes += 1;
+      const out = JSON.parse(opts.body).map(([cmd, key, field, value]) => {
+        if (cmd === 'HGETALL') return { result: [...hash].flatMap(([k, v]) => (k.startsWith(`${key}|`) ? [k.slice(key.length + 1), v] : [])) };
+        hash.set(`${key}|${field}`, value);
+        return { result: 1 };
+      });
+      return { ok: true, status: 200, json: async () => out };
+    };
+    console.error = () => {};
+    const cloud = { UPSTASH_REDIS_REST_URL: 'https://store.test/', UPSTASH_REDIS_REST_TOKEN: 't0ken' };
+    api = boot({ DATA_DIR: freshDir(), ...cloud });
+    await stats(api);
+    lagMs = 15;
+    await Promise.all([ping(api, 1), ping(api, 1, { ev: 'done', mode: 'ai', visit: 1 })]); // both land at once after a cold start
+    check((await stats(boot({ DATA_DIR: freshDir(), ...cloud }))).activated === 1, 'A slow first write never overwrites the finish that followed it');
+    writes = 0;
+    await ping(api, 1);
+    check(writes === 0, 'A player whose record did not change is not written again');
+    storeUp = false;
+    const lost = await ping(api, 2, { ev: 'done', mode: 'ai', visit: 1 });
+    check(lost.status === 503 && lost.json.retry === true, 'Storage outage tells the browser to retry');
+    const down = await stats(boot({ DATA_DIR: freshDir(), ...cloud }));
+    check(down.storageOk === false && down.durable === false, 'Stats admit when storage cannot be read');
+    storeUp = true;
+    await ping(api, 2, { ev: 'done', mode: 'ai', visit: 1 });
+    s = await stats(boot({ DATA_DIR: freshDir(), ...cloud }));
+    check(s.durable === true && s.activated === 2, 'Counts survive a wiped disk, including the retried one');
+
+    return { note: 'Run window, activation, repeat/PvP, sources, restart, outage & retry verified' };
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+    for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k];
+    Object.assign(process.env, savedEnv);
+    dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true }));
+  }
+}
+
+/* ============================================================================
    ORCHESTRATOR
    ============================================================================ */
 const SUITES = [
@@ -823,13 +934,14 @@ const SUITES = [
   { id: 'ai', label: '1v1 Recruit & Tactician AI (Timberline)', fn: runAiSuite },
   { id: 'warlord', label: '1v1 Warlord & Conduit Control (4 Arenas)', fn: runWarlordSuite },
   { id: 'ffa', label: '3P & 4P Crossfire Arena (8x8) FFA + SD', fn: runFfaSuite },
-  { id: 'pvp', label: 'Online PvP Server, Spectator & Reconnect', fn: runPvpSuite }
+  { id: 'pvp', label: 'Online PvP Server, Spectator & Reconnect', fn: runPvpSuite },
+  { id: 'stats', label: 'Anonymous Player Counter & Storage', fn: runStatsSuite }
 ];
 
 async function main() {
   const selected = suiteArg === 'all' ? SUITES : SUITES.filter(s => s.id === suiteArg);
   if (!selected.length) {
-    console.error(`Unknown suite "${suiteArg}". Choose: all | ui | ai | warlord | ffa | pvp`);
+    console.error(`Unknown suite "${suiteArg}". Choose: all | ui | ai | warlord | ffa | pvp | stats`);
     process.exit(1);
   }
 

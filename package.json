@@ -12,6 +12,7 @@
     "test:warlord": "node tests/run-all.js --suite=warlord",
     "test:ffa": "node tests/run-all.js --suite=ffa",
     "test:pvp": "node tests/run-all.js --suite=pvp",
+    "test:stats": "node tests/run-all.js --suite=stats",
     "setup:hooks": "git config core.hooksPath .githooks"
   },
   "engines": {

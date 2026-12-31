@@ -77,6 +77,131 @@ function recordMatchResult(winnerName, loserName, winnerStyle, loserStyle) {
 }
 
 /* ============================================================================
+   1B. ANONYMOUS PLAYER COUNTER (POST /api/ping, public GET /api/stats)
+   Counts browsers by a random ID each one makes up. No names, IPs or cookies stored.
+   Render's free plan wipes local files whenever the service sleeps, so set
+   UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN there to keep the count.
+   ============================================================================ */
+const RUN_START = Date.parse(process.env.STATS_RUN_START || '2027-01-01T00:00:00-07:00');
+const RUN_END = Date.parse(process.env.STATS_RUN_END || '2027-04-01T00:00:00-07:00');
+const STATS_PATH = path.join(DATA_DIR, 'stats.json');
+const STATS_KEY = 'fracture:players:2027q1';
+const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/$/, '');
+const REDIS_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+const COUNTED_MODES = new Set(['tutorial', 'ai', 'online']);
+const NEW_PLAYERS_PER_IP = 60;
+
+const playerLog = new Map();  // id -> { src, o: first open, a: first finish, av: visit of that finish, m: its mode, r: finished again on a later visit, pvp: finished online }
+const storedText = new Map(); // id -> JSON text last written, so unchanged or failed writes are easy to tell apart
+const newPerIp = new Map();
+let outsideRun = 0;           // pings before/after the run: proves the wiring without touching the score
+let statsReady = null;
+let lastSave = Promise.resolve();
+
+async function redis(commands) {
+  const res = await fetch(`${REDIS_URL}/pipeline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${REDIS_TOKEN}` },
+    body: JSON.stringify(commands),
+    signal: AbortSignal.timeout(5000)
+  });
+  const out = await res.json();
+  const bad = Array.isArray(out) ? out.find(r => r.error) : out;
+  if (!res.ok || bad) throw new Error(bad?.error || `HTTP ${res.status}`);
+  return out.map(r => r.result);
+}
+
+function loadStats() {
+  if (!statsReady) {
+    statsReady = (async () => {
+      if (REDIS_URL && REDIS_TOKEN) {
+        // The write proves the token is not read-only before anything relies on it.
+        const [, flat] = await redis([['HSET', `${STATS_KEY}:meta`, 'lastBoot', new Date().toISOString()], ['HGETALL', STATS_KEY]]);
+        for (let i = 0; i < flat.length; i += 2) storedText.set(flat[i], flat[i + 1]);
+      } else if (fs.existsSync(STATS_PATH)) {
+        for (const [id, p] of Object.entries(JSON.parse(fs.readFileSync(STATS_PATH, 'utf8')))) storedText.set(id, JSON.stringify(p));
+      }
+      for (const [id, text] of storedText) playerLog.set(id, JSON.parse(text));
+    })().catch(err => {
+      statsReady = null; // try again on the next request
+      console.error('Player counter storage failed:', err.message);
+      throw err;
+    });
+  }
+  return statsReady;
+}
+
+// One write at a time: a player's "open" and "done" often land together after a cold start.
+function savePlayer(id) {
+  lastSave = lastSave.catch(() => {}).then(async () => {
+    const text = JSON.stringify(playerLog.get(id));
+    if (storedText.get(id) === text) return;
+    if (REDIS_URL && REDIS_TOKEN) {
+      await redis([['HSET', STATS_KEY, id, text]]);
+    } else {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(STATS_PATH, JSON.stringify(Object.fromEntries(playerLog)), 'utf8');
+    }
+    storedText.set(id, text);
+  });
+  return lastSave;
+}
+
+async function recordPing({ id, ev, mode, visit, src }, ip) {
+  if (!/^[0-9a-f-]{36}$/.test(String(id))) return [400, { error: 'Bad player id' }];
+  const now = Date.now();
+  if (now < RUN_START || now >= RUN_END) {
+    outsideRun += 1;
+    return [200, { ok: true, counted: false }];
+  }
+  try {
+    await loadStats();
+    let p = playerLog.get(id);
+    if (!p) {
+      newPerIp.set(ip, (newPerIp.get(ip) || 0) + 1);
+      if (newPerIp.get(ip) > NEW_PLAYERS_PER_IP) return [429, { error: 'Too many new players from one address' }];
+      p = { src: String(src || 'direct').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24), o: now };
+      playerLog.set(id, p);
+    }
+    if (ev === 'done' && COUNTED_MODES.has(mode)) {
+      const v = Number(visit) || 1;
+      if (!p.a) Object.assign(p, { a: now, av: v, m: mode });
+      else if (v > p.av) p.r = 1;
+      if (mode === 'online') p.pvp = 1;
+    }
+    await savePlayer(id);
+    return [200, { ok: true, counted: true }];
+  } catch (_) {
+    return [503, { retry: true }]; // the browser keeps the ping and sends it again later
+  }
+}
+
+function statsSummary(storageOk) {
+  const out = {
+    activated: 0, goal: 250,
+    retained: 0, retainedGoal: 60, repeat: 0, pvp: 0,
+    opened: playerLog.size,
+    bySource: Object.create(null), byMode: Object.create(null), byDay: Object.create(null),
+    durable: Boolean(storageOk && REDIS_URL && REDIS_TOKEN), storageOk, outsideRun,
+    runStart: new Date(RUN_START).toISOString(), runEnd: new Date(RUN_END).toISOString(), asOf: new Date().toISOString()
+  };
+  for (const p of playerLog.values()) {
+    const s = out.bySource[p.src] || (out.bySource[p.src] = { opened: 0, activated: 0, retained: 0 });
+    s.opened += 1;
+    if (!p.a) continue;
+    out.activated += 1;
+    s.activated += 1;
+    out.byMode[p.m] = (out.byMode[p.m] || 0) + 1;
+    const day = new Date(p.a - 7 * 3600000).toISOString().slice(0, 10); // Phoenix day
+    out.byDay[day] = (out.byDay[day] || 0) + 1;
+    if (p.r) out.repeat += 1;
+    if (p.pvp) out.pvp += 1;
+    if (p.r || p.pvp) { out.retained += 1; s.retained += 1; }
+  }
+  return out;
+}
+
+/* ============================================================================
    2. ROOMS, CHAT & SSE CLIENT REGISTRY
    ============================================================================ */
 const rooms = new Map(); // code -> { code, poolHP, status, players: {1, 2}, squads: {1, 2}, chat: [], createdAt }
@@ -283,7 +408,8 @@ function readBody(req) {
 function json(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*'
   });
   res.end(JSON.stringify(data));
 }
@@ -514,6 +640,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    // Anonymous Player Counter API
+    if (req.method === 'POST' && pathname === '/api/ping') {
+      const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+      const [status, reply] = await recordPing(await readBody(req), ip);
+      return json(res, status, reply);
+    }
+    if (req.method === 'GET' && pathname === '/api/stats') {
+      const storageOk = await loadStats().then(() => true, () => false);
+      return json(res, 200, statsSummary(storageOk));
+    }
+
     // Live Presence Name Update API
     if (req.method === 'POST' && pathname === '/api/presence') {
       const { clientId, name } = await readBody(req);
