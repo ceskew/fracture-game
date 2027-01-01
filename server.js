@@ -447,6 +447,19 @@ function plainText(value) {
   return typeof value === 'string' ? value.replace(/</g, '‹').replace(/>/g, '›').replace(/"/g, '”') : value;
 }
 
+// Slurs and hard swearing in names and chat turn into asterisks. The lists are rot13, so this file doesn't spell them out.
+const rot13 = text => text.replace(/[a-z]/g, c => String.fromCharCode((c.charCodeAt(0) - 84) % 26 + 97));
+const MASKED_WORDS = new RegExp(`${rot13('avttre|avttn|snttbg|shpx|ovgpu|juber|uvgyre|genaal|chffl')}|(?<![a-z])(?:${rot13('phag|fuvg|fyhg|encvfg|encr|cbea|cravf|crqb|ergneq')}|${rot13('anmv')}s?(?![a-z]))`, 'g');
+const LOOKALIKES = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i' };
+
+// A name or chat line as other players may see it
+function publicText(value, fallback, maxLength) {
+  let text = String(value || fallback);
+  const plain = text.replace(/[A-Z]/g, c => c.toLowerCase()).replace(/[013457@$!]/g, c => LOOKALIKES[c]);
+  for (const hit of plain.matchAll(MASKED_WORDS)) text = text.slice(0, hit.index) + '*'.repeat(hit[0].length) + text.slice(hit.index + hit[0].length);
+  return text.trim().slice(0, maxLength) || fallback;
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -646,7 +659,7 @@ const server = http.createServer(async (req, res) => {
     });
     res.write(': connected\n\n');
 
-    const cleanName = plainText(url.searchParams.get('name') || 'Commander').trim().slice(0, 18) || 'Commander';
+    const cleanName = publicText(plainText(url.searchParams.get('name')), 'Commander', 18);
     const prevClient = clients.get(clientId);
     if (prevClient && prevClient.roomCode && prevClient.roomCode !== roomCode && rooms.has(prevClient.roomCode)) {
       const oldRoom = rooms.get(prevClient.roomCode);
@@ -743,7 +756,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/presence') {
       const { clientId, name } = await readBody(req);
       if (clientId && clients.has(clientId)) {
-        clients.get(clientId).name = String(name || 'Commander').trim().slice(0, 18) || 'Commander';
+        clients.get(clientId).name = publicText(name, 'Commander', 18);
         broadcastPresence();
       }
       return json(res, 200, { ok: true, onlinePlayers: getOnlinePlayersSummary() });
@@ -787,7 +800,7 @@ const server = http.createServer(async (req, res) => {
       const sender = fromClientId ? clients.get(fromClientId) : null;
       if (sender) {
         sendSSE(sender.res, 'invite_declined', {
-          byName: String(declinerName || 'Commander').trim().slice(0, 18) || 'Commander',
+          byName: publicText(declinerName, 'Commander', 18),
           roomCode: String(roomCode || '').trim().toUpperCase()
         });
       }
@@ -801,7 +814,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: 'Connect to the online server first.' });
       }
       pruneMatchQueue();
-      const cleanName = String(name || clients.get(clientId)?.name || 'Commander').trim().slice(0, 18) || 'Commander';
+      const cleanName = publicText(name || clients.get(clientId)?.name, 'Commander', 18);
       clients.get(clientId).name = cleanName;
       const existingIdx = matchQueue.findIndex(e => e.clientId === clientId);
       if (existingIdx !== -1) {
@@ -893,8 +906,8 @@ const server = http.createServer(async (req, res) => {
     // Chat API (Global or Room-scoped)
     if (req.method === 'POST' && pathname === '/api/chat') {
       const { sender, text, roomCode } = await readBody(req);
-      const cleanSender = String(sender || 'Commander').trim().slice(0, 36);
-      const cleanText = String(text || '').trim().slice(0, 160);
+      const cleanSender = publicText(sender, 'Commander', 36);
+      const cleanText = publicText(text, '', 160);
       if (!cleanText) return json(res, 400, { error: 'Empty message' });
 
       const msg = { sender: cleanSender, text: cleanText, ts: Date.now(), roomCode: roomCode || null };
@@ -919,7 +932,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/rooms') {
       const { hostName, poolHP, mapId, maxPlayers, winMode, suddenDeath, clientId } = await readBody(req);
       const code = generateRoomCode();
-      const cleanHost = String(hostName || 'Commander').trim().slice(0, 20);
+      const cleanHost = publicText(hostName, 'Commander', 20);
       const cleanPool = Math.max(40, Math.min(240, Number(poolHP) || 100));
       const cleanMax = Math.max(2, Math.min(4, Number(maxPlayers) || 2));
       const cleanMap = cleanMax > 2 ? 'crossfire' : String(mapId || 'timberline').slice(0, 24);
@@ -1001,7 +1014,7 @@ const server = http.createServer(async (req, res) => {
 
       if (actionType === 'join') {
         const maxP = room.maxPlayers || 2;
-        const cleanGuest = String(body.playerName || 'Challenger').trim().slice(0, 20);
+        const cleanGuest = publicText(body.playerName, 'Challenger', 20);
         // Reconnect check: match existing reserved seat by clientId or callsign
         let existingSeat = null;
         for (let i = 1; i <= maxP; i++) {
@@ -1095,7 +1108,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (actionType === 'spectate') {
-        const viewerName = String(body.viewerName || 'Spectator').trim().slice(0, 18) || 'Spectator';
+        const viewerName = publicText(body.viewerName, 'Spectator', 18);
         if (!room.spectators) room.spectators = new Set();
         if (body.clientId) {
           room.spectators.add(body.clientId);
@@ -1152,7 +1165,7 @@ const server = http.createServer(async (req, res) => {
           return json(res, 400, { error: `Squad HP (${total}) must equal agreed pool (${room.poolHP})` });
         }
         room.squads[pNum] = body.squad.map((u, idx) => ({
-          name: String(u.name || `UNIT-0${idx + 1}`).trim().slice(0, 14) || `UNIT-0${idx + 1}`,
+          name: publicText(u.name, `UNIT-0${idx + 1}`, 14),
           role: u.role,
           maxHP: Number(u.maxHP)
         }));

@@ -101,6 +101,7 @@ function buildSimHarnessCode() {
       canUnitMove, canUnitAttack, getAttackableTargets,
       buildBattleRecapHtml: typeof buildBattleRecapHtml === 'function' ? buildBattleRecapHtml : null,
       stepBoardReplay, jumpBoardReplay, applyReplaySnapshot,
+      showInviteCard, buildPlainTextRecap,
       getBoardDims: () => ({ rows: ROWS, cols: COLS })
     };
   })();`;
@@ -108,7 +109,7 @@ function buildSimHarnessCode() {
 
 const SIM_BUNDLE = buildSimHarnessCode();
 
-function createSimVM() {
+function createSimVM({ store = { fracture_tutorial_seen_v3: '1', fracture_callsign_v1: 'Valkyrie-39' }, search = '', win = {} } = {}) {
   const elements = new Map();
   const getEl = id => {
     if (!elements.has(id)) {
@@ -116,7 +117,6 @@ function createSimVM() {
     }
     return elements.get(id);
   };
-  const store = { fracture_tutorial_seen_v3: '1', fracture_callsign_v1: 'Valkyrie-39' };
   let simActive = false;
   let vibrateCalls = 0;
 
@@ -136,7 +136,7 @@ function createSimVM() {
       vibrate: () => { vibrateCalls++; return true; },
       clipboard: { writeText: async () => {} }
     },
-    location: { protocol: 'file:', search: '', hostname: '', origin: '' },
+    location: { protocol: 'file:', search, hostname: '', origin: '' },
     requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
     setInterval: () => 1, clearInterval: () => {},
     setTimeout: (fn, ms) => {
@@ -161,13 +161,14 @@ function createSimVM() {
   sandbox.window = {
     innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
     matchMedia: () => ({ matches: false, addEventListener() {} }),
-    addEventListener() {}, removeEventListener() {}
+    addEventListener() {}, removeEventListener() {}, ...win
   };
   sandbox.globalThis = sandbox;
   vm.runInNewContext(SIM_BUNDLE, sandbox);
   return {
     sandbox,
     api: sandbox.__FRACTURE__,
+    store,
     getEl,
     getVibrateCalls: () => vibrateCalls,
     setSimActive: v => { simActive = v; }
@@ -198,10 +199,20 @@ async function runUiSuite(check) {
   const previewImage = (htmlSource.match(/property="og:image" content="https:\/\/[^/"]+\/([^"]+)"/) || [])[1];
   check(Boolean(previewImage) && fs.existsSync(path.join(ROOT, previewImage)), 'Link preview image exists');
 
-  require('child_process').execFileSync(process.execPath, ['tools/build.js', 'web'], { cwd: ROOT, env: { ...process.env, PAGE_URL: 'https://example.com/game/', FRACTURE_SERVER: 'https://server.example' } });
-  const webPage = fs.readFileSync(path.join(ROOT, 'dist', 'web', 'index.html'), 'utf8');
+  // Builds go to a temporary folder: running the tests must not replace a finished build in dist/
+  const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'fracture-dist-'));
+  const build = (target, env) => {
+    require('child_process').execFileSync(process.execPath, ['tools/build.js', target], { cwd: ROOT, env: { ...process.env, DIST_DIR: dist, FRACTURE_SERVER: 'https://server.example', ...env } });
+    return fs.readFileSync(path.join(dist, target, 'index.html'), 'utf8');
+  };
+  const webPage = build('web', { PAGE_URL: 'https://example.com/game/' });
   check(webPage.includes('window.FRACTURE_API_BASE = "https://server.example"') && webPage.includes('window.FRACTURE_PAGE_URL = "https://example.com/game"'), 'Web build plays online through the game server and shares its own address');
-  check(!/(?:src|href)="\/(?!\/)/.test(webPage) && fs.existsSync(path.join(ROOT, 'dist', 'web', previewImage)), 'Web build works from a subfolder and ships its preview image');
+  check(!/(?:src|href)="\/(?!\/)/.test(webPage) && fs.existsSync(path.join(dist, 'web', previewImage)), 'Web build works from a subfolder and ships its preview image');
+  const portalPage = build('crazygames', { THREE_FILE: path.join(ROOT, 'package.json') }); // any file will do here
+  check(portalPage.includes('window.FRACTURE_API_BASE = "https://server.example"') && portalPage.includes("window.FRACTURE_PORTAL = 'CrazyGames'"), 'CrazyGames build plays online through the game server');
+  check(!/cdnjs|jsdelivr|<meta property="og:|rel="manifest"|(?:src|href)="\//.test(portalPage) && fs.existsSync(path.join(dist, 'crazygames', 'three.min.js')), 'CrazyGames build brings three.js along and has no link to another page of the game');
+  check([...portalPage.matchAll(/font-size:\s*([\d.]+)px/g)].every(m => Number(m[1]) >= 11), 'CrazyGames build has no text under 11px');
+  fs.rmSync(dist, { recursive: true, force: true });
 
   // 2. PNG icon dimensions & opaque RGB header check
   const expectedIcons = [
@@ -233,6 +244,21 @@ async function runUiSuite(check) {
   check(mainInlineJs.indexOf('TRAP TRIGGERED: Ambush hits') < mainInlineJs.indexOf("applyDamage(unit, 6, 'Ambush Trap'"), 'Ambush trap logs before shatter message');
   check(mainInlineJs.indexOf('PROXIMITY MINE detonates under') < mainInlineJs.indexOf("applyDamage(unit, 8, 'Proximity Mine'"), 'Proximity Mine logs before shatter message');
   check(mainInlineJs.includes('STATE.tutorialStep = 5') && mainInlineJs.includes('data-quick-cast'), 'Tutorial Step 5 transition & 1-tap Blood Card buttons present');
+  check(/\(max-height: 520px\) and \(orientation: landscape\) \{[\s\S]{0,900}\.center-col \{ display: contents; \}/.test(htmlSource), 'Phones held sideways keep the board beside whichever panel is open');
+
+  // First visit: straight into the tutorial. Invited and returning players get in their own way
+  const newcomer = createSimVM({ store: {} });
+  check(newcomer.api.STATE.mode === 'tutorial' && newcomer.api.STATE.tutorialStep === 1 && /^[A-Z][a-z]+-\d+$/.test(newcomer.store.fracture_callsign_v1), 'A first visit starts in the tutorial with a ready callsign');
+  const invited = createSimVM({ store: {}, search: '?room=AB12' });
+  check(invited.api.STATE.mode !== 'tutorial' && !invited.store.fracture_callsign_v1, 'A newcomer with an invite link chooses a callsign first');
+  check(createSimVM().api.STATE.mode !== 'tutorial', 'A returning player lands in the lobby');
+
+  // On a game portal friends join with the room code, and shared texts carry no link
+  const portal = createSimVM({ win: { FRACTURE_PORTAL: 'CrazyGames' } });
+  portal.api.showInviteCard('AB12');
+  const inviteText = portal.getEl('modalBody').textContent;
+  check(inviteText.includes('FRACTURE on CrazyGames') && !/https?:/.test(inviteText), 'Portal invite explains the room code instead of sharing a link');
+  check(portal.getEl('chatForm').style.display === 'none' && portal.getEl('lobbyQrBtn').style.display === 'none', 'Portal build hides the chat box and the links to the own page');
   check(htmlSource.includes('SOUND: OFF') && htmlSource.includes('HAPTICS: ON'), 'Default topbar Sound OFF & Haptics ON labels present');
 
   // 5. Runtime checks: Sound OFF default, Haptics toggle, Battle Recap & 3D Replay Stepper
@@ -736,6 +762,8 @@ async function runPvpSuite(check) {
     const host = openSSE('host-tab', '<i title="x">Host</i>');
     const tagged = await apiReq('POST', '/api/rooms', { hostName: '<b id="x">Al</b>', clientId: 'host-tab' });
     check(!/[<>"]/.test(tagged.json.hostName) && !JSON.stringify(host.events.map(e => e.data)).includes('<'), 'Player names reach other players without markup');
+    const named = async hostName => (await apiReq('POST', '/api/rooms', { hostName, clientId: 'host-tab' })).json.hostName;
+    check(await named('5h1t Lord') === '**** Lord' && await named('Therapist Nazir') === 'Therapist Nazir', 'Swearing in names is masked, ordinary names stay');
     check((await apiReq('POST', '/api/leaderboard/reset', {})).status === 403, 'Leaderboard reset needs the admin key');
     const preflight = await apiReq('OPTIONS', '/api/rooms');
     check(preflight.status === 204 && preflight.headers['Access-Control-Allow-Headers'] === 'Content-Type' && tagged.headers['Access-Control-Allow-Origin'] === '*', 'API answers cross-origin browsers');
