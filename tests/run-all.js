@@ -655,7 +655,7 @@ async function runPvpSuite(check) {
       STATE, NetworkAdapter, applySplitPreset, enterQuickMatchedRoom,
       joinOnlineRoom, watchOnlineRoom, executeMove, executeAttack, executeSpecial,
       playBloodCard, endTurn, captureStateSnapshot, getReachableTiles,
-      getAttackableTargets, canUnitMove, canUnitAttack, isImpassable
+      getAttackableTargets, canUnitMove, canUnitAttack, isImpassable, showSquadLocked
     };
   })();`;
 
@@ -715,6 +715,7 @@ async function runPvpSuite(check) {
     const inst = {
       api: sandbox.__CLIENT__,
       sseLog,
+      el: getEl,
       async flush() { for (let i = 0; i < 6; i++) { await new Promise(r => setImmediate(r)); if (pending.size) await Promise.all([...pending]); } },
       close() { streams.forEach(s => s.close()); }
     };
@@ -882,6 +883,27 @@ async function runPvpSuite(check) {
       'Fresh reconnecting client restored Seat 3, seq, mines, unit states & Sudden Death Rift grid'
     );
 
+    // 4. The Forge says when a rival is away, so nobody waits for a closed page without knowing
+    const ann = spawnClient('Ann'), ben = spawnClient('Ben');
+    await Promise.all([ann.flush(), ben.flush()]);
+    const duel = await ann.api.NetworkAdapter.createRoom('Ann', 100, 'timberline');
+    await ben.api.joinOnlineRoom(duel.code);
+    await Promise.all([ann.flush(), ben.flush()]);
+    check(!ben.el('forgeRoomInfo').innerHTML.includes('Away'), 'Rival in the room is not called away');
+    ben.api.showSquadLocked();
+    const before = ben.el('modalBody').textContent;
+    await ann.api.NetworkAdapter.submitSquad(duel.code, 1, [{ name: 'A-1', role: 'striker', maxHP: 100 }]);
+    ann.close();
+    await new Promise(r => setTimeout(r, 35));
+    await ben.flush();
+    const after = ben.el('modalBody').textContent;
+    check(ben.el('forgeRoomInfo').innerHTML.includes('Away') && !before.includes('away') && after.includes('Ann is away'), 'Rival who closed the page is shown as away, in the waiting dialog too');
+    await ben.api.NetworkAdapter.submitSquad(duel.code, 2, [{ name: 'B-1', role: 'vanguard', maxHP: 100 }]);
+    await ben.flush();
+    ann.api.NetworkAdapter.connectStream(duel.code);
+    await Promise.all([ann.flush(), ben.flush()]);
+    check(ben.api.STATE.units.length === 2 && sig(ann.api.STATE) === sig(ben.api.STATE) && ann.api.STATE.activePlayer === ben.api.STATE.activePlayer, 'Player whose page slept when the match started lands in it on return');
+
     return { note: '1v1 Quick Match, Spectator Trap Redaction, ELO & 4P Sudden Death Reconnect verified' };
   } finally {
     activeClients.forEach(c => c.close());
@@ -962,7 +984,8 @@ async function runStatsSuite(check) {
       writes += 1;
       const out = JSON.parse(opts.body).map(([cmd, key, field, value]) => {
         if (cmd === 'HGETALL') return { result: [...hash].flatMap(([k, v]) => (k.startsWith(`${key}|`) ? [k.slice(key.length + 1), v] : [])) };
-        hash.set(`${key}|${field}`, value);
+        if (cmd === 'HDEL') hash.delete(`${key}|${field}`);
+        else hash.set(`${key}|${field}`, value);
         return { result: 1 };
       });
       return { ok: true, status: 200, json: async () => out };
@@ -986,6 +1009,40 @@ async function runStatsSuite(check) {
     await ping(api, 2, { ev: 'done', mode: 'ai', visit: 1 });
     s = await stats(boot({ DATA_DIR: freshDir(), ...cloud }));
     check(s.durable === true && s.activated === 2, 'Counts survive a wiped disk, including the retried one');
+
+    // 4. An invite link outlives a sleep of the free server, which forgets everything it holds in memory
+    const settle = () => new Promise(r => setTimeout(r, 5));
+    const restart = async () => { await settle(); const next = boot({ DATA_DIR: freshDir(), ...cloud }); await settle(); return next; };
+    const keptRooms = () => [...hash.keys()].filter(k => k.startsWith('fracture:rooms|')).length;
+    const squad = [{ name: 'A', role: 'vanguard', maxHP: 100 }];
+    api = await restart();
+    const { code } = (await api('POST', '/api/rooms', { hostName: 'Dana', clientId: 'dana', poolHP: 100, mapId: 'citadel' })).json;
+    api = await restart();
+    const sam = (await api('POST', `/api/rooms/${code}/join`, { playerName: 'Sam', clientId: 'sam' })).json;
+    check(sam.playerNum === 2 && sam.playerNames?.[1] === 'Dana' && sam.mapId === 'citadel' && sam.allJoined, 'Friend gets into the match although the server slept in between');
+    await api('POST', `/api/rooms/${code}/squad`, { playerNum: 2, clientId: 'sam', squad });
+    api = await restart();
+    const dana = (await api('POST', `/api/rooms/${code}/join`, { playerName: 'Dana', clientId: 'dana' })).json;
+    check(dana.playerNum === 1 && dana.status === 'drafting' && String(dana.readySeats) === '2', 'Host returns after another sleep and finds the friend with a locked squad');
+    check((await api('POST', `/api/rooms/${code}/squad`, { playerNum: 1, clientId: 'dana', squad })).json.bothReady === true, 'Match starts once the host locks in');
+    await settle();
+    check(keptRooms() === 0, 'A running match is no longer kept as an open invite');
+    const left = (await api('POST', '/api/rooms', { hostName: 'Dana', clientId: 'dana' })).json.code;
+    await api('POST', `/api/rooms/${left}/leave`, { clientId: 'dana' });
+    await settle();
+    check(keptRooms() === 0, 'A room its host has closed on purpose is forgotten');
+    const sent = Date.now() - 5 * 3600000;
+    hash.set('fracture:rooms|LATE', JSON.stringify({ code: 'LATE', poolHP: 100, maxPlayers: 2, status: 'drafting', players: { 1: { name: 'Dana', clientId: 'dana' }, 2: { name: 'Sam', clientId: 'sam' } }, squads: { 1: squad }, createdAt: sent }));
+    api = await restart();
+    await api('POST', '/api/rooms/LATE/squad', { playerNum: 2, clientId: 'sam', squad });
+    check((await api('POST', '/api/rooms/LATE/join', { playerName: 'Sam', clientId: 'sam' })).json.status === 'battle', 'Match is not thrown away when it starts hours after the invite');
+    hash.set('fracture:rooms|OLD2', JSON.stringify({ code: 'OLD2', status: 'waiting', players: { 1: { name: 'Dana', clientId: 'dana' } }, squads: {}, createdAt: Date.now() - 25 * 3600000 }));
+    api = await restart();
+    await settle();
+    check((await api('POST', '/api/rooms/OLD2/join', { playerName: 'Sam', clientId: 'sam' })).status === 404 && keptRooms() === 0, 'Invites end after a day');
+    storeUp = false;
+    api = await restart();
+    check((await api('POST', '/api/rooms', { hostName: 'Dana', clientId: 'dana' })).status === 200, 'Rooms still work while the store is down');
 
     return { note: 'Run window, activation, repeat/PvP, sources, restart, outage & retry verified' };
   } finally {
