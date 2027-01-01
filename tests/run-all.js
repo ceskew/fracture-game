@@ -109,7 +109,7 @@ function buildSimHarnessCode() {
 
 const SIM_BUNDLE = buildSimHarnessCode();
 
-function createSimVM({ store = { fracture_tutorial_seen_v3: '1', fracture_callsign_v1: 'Valkyrie-39' }, search = '', win = {} } = {}) {
+function createSimVM({ store = { fracture_seen_tutorial_v1: '1', fracture_callsign_v1: 'Valkyrie-39' }, search = '', win = {} } = {}) {
   const elements = new Map();
   const getEl = id => {
     if (!elements.has(id)) {
@@ -252,6 +252,7 @@ async function runUiSuite(check) {
   const invited = createSimVM({ store: {}, search: '?room=AB12' });
   check(invited.api.STATE.mode !== 'tutorial' && !invited.store.fracture_callsign_v1, 'A newcomer with an invite link chooses a callsign first');
   check(createSimVM().api.STATE.mode !== 'tutorial', 'A returning player lands in the lobby');
+  check(createSimVM({ store: { fracture_callsign_v1: 'Raptor-72' } }).api.STATE.mode === 'tutorial', 'Whoever left the tutorial halfway starts in it again');
 
   // On a game portal friends join with the room code, and shared texts carry no link
   const portal = createSimVM({ win: { FRACTURE_PORTAL: 'CrazyGames' } });
@@ -710,7 +711,7 @@ async function runPvpSuite(check) {
       }
       return elements.get(id);
     };
-    const store = { fracture_tutorial_seen_v3: '1', fracture_callsign_v1: callsign };
+    const store = { fracture_seen_tutorial_v1: '1', fracture_callsign_v1: callsign };
     const streams = [], sseLog = [], pending = new Set();
     class MockES {
       constructor(urlStr) {

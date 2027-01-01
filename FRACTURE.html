@@ -6342,6 +6342,7 @@
     if (STATE.isSpectator || STATE.mode === 'tutorial' || STATE.profileRecorded) return [];
     STATE.profileRecorded = true;
     PlayerCount.finished(STATE.mode);
+    try { localStorage.setItem(TUT_KEY, '1'); } catch (_) {} // played a whole match: no tutorial on the next visit
     const me = STATE.mode === 'online' ? STATE.localPlayerNum : 1;
     const myDraft = STATE.forgeDrafts[me] || [];
     if (!myDraft.length) return [];
@@ -7264,7 +7265,11 @@
   }
 
   function spawnFloat(r, c, text, color) {
-    STATE.floatingTexts.push({ x: (c + 0.5) * tileSize, y: (r + 0.3) * tileSize, text, color, life: 1.0 });
+    // Messages that share a tile (-5 BLOOD and +7 ATK) go one above the other
+    const x = (c + 0.5) * tileSize, line = 0.26 * tileSize;
+    let y = (r + 0.3) * tileSize;
+    STATE.floatingTexts.filter(f => f.x === x).map(f => f.y).sort((a, b) => b - a).forEach(taken => { if (Math.abs(taken - y) < line) y = taken - line; });
+    STATE.floatingTexts.push({ x, y, text, color, life: 1.0 });
     if (typeof Fracture3D !== 'undefined' && Fracture3D.spawnFloat) Fracture3D.spawnFloat(r, c, text, color);
   }
   function spawnBeam(r1, c1, r2, c2, color) {
@@ -9743,7 +9748,9 @@
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
       const spr = new THREE.Sprite(mat);
       const p = gridToWorld(r, c);
-      spr.position.set(p.x, 1.18, p.z);
+      let y = 1.18;
+      vfx3d.filter(v => v.kind === 'float' && v.mesh.position.x === p.x && v.mesh.position.z === p.z).map(v => v.mesh.position.y).sort((a, b) => a - b).forEach(taken => { if (Math.abs(taken - y) < 0.27) y = taken + 0.27; });
+      spr.position.set(p.x, y, p.z);
       spr.scale.set(1.55, 0.31, 1);
       spr.renderOrder = 15;
       vfxGroup.add(spr);
@@ -12075,18 +12082,16 @@
   Haptics.initFromStorage();
   initConfirmAtkPref();
   renderLeaderboard();
+  const invited = /[?&](room|qr)=/.test(location.search || '');
   let savedCallsign = '';
   try { savedCallsign = (localStorage.getItem(CALLSIGN_KEY) || '').trim(); } catch (_) {}
   if (savedCallsign) {
     document.getElementById('playerNameInput').value = savedCallsign;
     STATE.p1Name = savedCallsign;
     NetworkAdapter.init();
-    const hasDeepLink = typeof location !== 'undefined' && (new URLSearchParams(location.search || '').get('qr') === '1' || Boolean(new URLSearchParams(location.search || '').get('room')));
-    try {
-      if (!localStorage.getItem(TUT_KEY) && !hasDeepLink) openTutorial(0);
-    } catch (_) {}
+    if (!invited && !tutorialSeen()) startPlayableTutorial(); // left before the end last time
     applyStartupDeepLinks();
-  } else if (!/[?&](room|qr)=/.test(location.search || '') && !tutorialSeen()) {
+  } else if (!invited && !tutorialSeen()) {
     // First visit: no dialogs, straight into the one-turn tutorial. The lobby shows the callsign and lets them change it.
     const callsign = randomCallsign();
     try { localStorage.setItem(CALLSIGN_KEY, callsign); } catch (_) {}
