@@ -295,6 +295,22 @@ async function runUiSuite(check) {
   stepBoardReplay(1);
   check(STATE.replayIndex === 1, 'Replay Stepper Next advances turn index');
 
+  // Starting over while the computer plays: its old turn must not go on in the new match
+  const again = createSimVM();
+  Object.assign(again.api.STATE, { mode: 'ai', mapId: 'timberline', poolHP: 100 });
+  again.api.applySplitPreset(3, 1);
+  again.api.buildAISquad();
+  again.api.startBattle();
+  again.setSimActive(true);
+  again.api.runAITurn(2);
+  again.setSimActive(false);
+  again.api.startBattle();
+  again.setSimActive(true);
+  const matchNow = () => JSON.stringify([again.api.STATE.turn, again.api.STATE.activePlayer, again.api.STATE.ap, again.api.STATE.units.map(u => [u.r, u.c, u.hp, u.shield])]);
+  const freshMatch = matchNow();
+  for (let i = 0; i < 200; i++) await Promise.resolve();
+  check(matchNow() === freshMatch, 'A computer turn ends with its match and never goes on in the next one');
+
   // A rival sees the log, the floating numbers and every unit's HP, so arming any trap has to look the same
   const { api: arming } = createSimVM();
   arming.STATE.mapId = 'timberline';
