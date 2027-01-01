@@ -4430,7 +4430,8 @@
     if (STATE.mode === 'online' && STATE.roomCode) {
       try {
         const res = await NetworkAdapter.submitSquad(STATE.roomCode, STATE.localPlayerNum, STATE.forgeDrafts[STATE.localPlayerNum]);
-        if (!res.bothReady) showSquadLocked();
+        // The rival may have locked in before this answer arrived; then the match is already on screen
+        if (!res.bothReady && !screens.battle.classList.contains('active')) showSquadLocked();
       } catch (err) {
         addLog(err.message, 'sys');
       }
