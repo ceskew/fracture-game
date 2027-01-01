@@ -5856,7 +5856,7 @@
 
     target.shield -= shieldAbsorb;
     target.hp = Math.max(0, target.hp - hpDmg);
-    const floatTxt = hpDmg > 0 ? `${roll.label} [${roll.sum}] -${hpDmg} HP` : `SHIELDED [${roll.sum}]`;
+    const floatTxt = hpDmg > 0 ? `${roll.label === 'HIT' ? '' : `${roll.label} `}-${hpDmg} HP` : 'SHIELDED'; // the dice show the roll
     spawnFloat(target.r, target.c, floatTxt, hpDmg > 0 ? roll.color : '#38bdf8');
     if (target.hp > 0 && hpDmg > 0 && prevTargetTier < 2 && getDialTier(target.hp, target.maxHP) === 2) {
       const cNote = ROLES[target.role]?.dial?.[2]?.note || 'Critical Tier';
@@ -7266,7 +7266,7 @@
 
   function spawnFloat(r, c, text, color) {
     // Messages that share a tile (-5 BLOOD and +7 ATK) go one above the other
-    const x = (c + 0.5) * tileSize, line = 0.26 * tileSize;
+    const x = (c + 0.5) * tileSize, line = 0.34 * tileSize;
     let y = (r + 0.3) * tileSize;
     STATE.floatingTexts.filter(f => f.x === x).map(f => f.y).sort((a, b) => b - a).forEach(taken => { if (Math.abs(taken - y) < line) y = taken - line; });
     STATE.floatingTexts.push({ x, y, text, color, life: 1.0 });
@@ -8307,11 +8307,11 @@
     for (let i = STATE.floatingTexts.length - 1; i >= 0; i--) {
       const f = STATE.floatingTexts[i];
       ctx.save();
-      ctx.globalAlpha = Math.max(0, f.life);
-      ctx.font = '800 14px monospace';
+      ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 2));
+      ctx.font = `800 ${Math.max(12, Math.min(0.3, 2.5 / f.text.length) * tileSize)}px monospace`;
       ctx.textAlign = 'center';
       ctx.strokeStyle = 'rgba(9, 12, 19, 0.92)';
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 4;
       ctx.strokeText(f.text, f.x, f.y);
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, f.x, f.y);
@@ -9735,23 +9735,25 @@
       if (!ready || !vfxGroup) return;
       const THREE = window.THREE;
       const cv = document.createElement('canvas');
-      cv.width = 320; cv.height = 64;
+      cv.width = 384; cv.height = 96;
       const fc = cv.getContext('2d');
-      fc.font = '800 26px monospace';
+      fc.font = `800 ${Math.min(72, Math.floor(600 / text.length))}px monospace`; // as large as the text fits
       fc.textAlign = 'center';
-      fc.lineWidth = 6;
+      fc.textBaseline = 'middle';
+      fc.lineWidth = 12;
+      fc.lineJoin = 'round';
       fc.strokeStyle = 'rgba(8, 11, 18, 0.95)';
-      fc.strokeText(text, 160, 42);
+      fc.strokeText(text, 192, 50);
       fc.fillStyle = color || '#f8fafc';
-      fc.fillText(text, 160, 42);
+      fc.fillText(text, 192, 50);
       const tex = new THREE.CanvasTexture(cv);
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
       const spr = new THREE.Sprite(mat);
       const p = gridToWorld(r, c);
-      let y = 1.18;
-      vfx3d.filter(v => v.kind === 'float' && v.mesh.position.x === p.x && v.mesh.position.z === p.z).map(v => v.mesh.position.y).sort((a, b) => a - b).forEach(taken => { if (Math.abs(taken - y) < 0.27) y = taken + 0.27; });
+      let y = 0.45; // on the figure: above it are the HP plate and, on the back row, the roll messages
+      vfx3d.filter(v => v.kind === 'float' && v.mesh.position.x === p.x && v.mesh.position.z === p.z).map(v => v.mesh.position.y).sort((a, b) => b - a).forEach(taken => { if (Math.abs(taken - y) < 0.34) y = taken - 0.34; });
       spr.position.set(p.x, y, p.z);
-      spr.scale.set(1.55, 0.31, 1);
+      spr.scale.set(1.5, 0.375, 1);
       spr.renderOrder = 15;
       vfxGroup.add(spr);
       vfx3d.push({ kind: 'float', mesh: spr, mats: [mat], life: 1.0 });
@@ -9908,8 +9910,8 @@
             v.mats[0].opacity = Math.max(0, v.life);
           } else if (v.kind === 'float') {
             v.life -= 0.022;
-            v.mesh.position.y += 0.012;
-            v.mats[0].opacity = Math.max(0, v.life);
+            v.mesh.position.y += 0.006;
+            v.mats[0].opacity = Math.max(0, Math.min(1, v.life * 2));
           }
           if (v.life <= 0) {
             vfxGroup.remove(v.mesh);
