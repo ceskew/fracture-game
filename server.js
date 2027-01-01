@@ -211,6 +211,41 @@ const inviteCooldowns = new Map(); // "fromId->toId" -> timestamp
 const matchQueue = []; // [{ clientId, name, joinedAt }]
 const QUICK_MATCH_MAPS = ['timberline', 'citadel', 'caldera', 'sanctuary'];
 
+/* Render's free plan forgets everything in memory after 15 quiet minutes, which used to kill invite links before a
+   friend opened them. Rooms that still wait for players are therefore kept in the counter's database for a day. */
+const ROOMS_KEY = 'fracture:rooms';
+const INVITE_LIFETIME = 24 * 3600000;
+const MAX_KEPT_ROOMS = 500;
+const keptRooms = new Map(); // code -> JSON text last written
+let lastRoomSave = Promise.resolve();
+
+function isOpenRoom(room) {
+  return Boolean(room) && (room.status === 'waiting' || room.status === 'drafting');
+}
+
+// Call after any change to a room. Play never waits for the database, and goes on without it.
+function keepRoom(code) {
+  if (!REDIS_URL || !REDIS_TOKEN) return;
+  const room = rooms.get(code);
+  const text = isOpenRoom(room) ? JSON.stringify({ ...room, spectators: undefined, chat: [] }) : undefined;
+  if (keptRooms.get(code) === text || (text && !keptRooms.has(code) && keptRooms.size >= MAX_KEPT_ROOMS)) return;
+  if (text) keptRooms.set(code, text); else keptRooms.delete(code);
+  lastRoomSave = lastRoomSave
+    .then(() => redis([text ? ['HSET', ROOMS_KEY, code, text] : ['HDEL', ROOMS_KEY, code]]))
+    .catch(err => console.error('Room storage failed:', err.message));
+}
+
+async function restoreRooms() {
+  const [flat] = await redis([['HGETALL', ROOMS_KEY]]);
+  for (let i = 0; i < flat.length; i += 2) {
+    const [code, text] = [flat[i], flat[i + 1]];
+    const room = JSON.parse(text);
+    keptRooms.set(code, text);
+    if (Date.now() - room.createdAt < INVITE_LIFETIME) rooms.set(code, { ...room, spectators: new Set() });
+    else keepRoom(code);
+  }
+}
+
 function pruneMatchQueue() {
   let changed = false;
   for (let i = matchQueue.length - 1; i >= 0; i--) {
@@ -359,9 +394,10 @@ function getOpenRoomsSummary() {
   const list = [];
   const now = Date.now();
   for (const [code, room] of rooms.entries()) {
-    // Expire stale rooms after 2 hours
-    if (now - room.createdAt > 7200000) {
+    // Expire stale matches after 2 hours, open invites after a day
+    if (now - room.createdAt > (isOpenRoom(room) ? INVITE_LIFETIME : 7200000)) {
       rooms.delete(code);
+      keepRoom(code);
       continue;
     }
     if (room.status === 'waiting' && hasPlayerOnline(room)) {
@@ -636,7 +672,7 @@ const server = http.createServer(async (req, res) => {
     if (roomCode && rooms.has(roomCode)) {
       const rm = rooms.get(roomCode);
       const isSpec = Boolean(rm.spectators && rm.spectators.has(clientId));
-      if ((rm.status === 'battle' || rm.status === 'finished') && rm.state) {
+      if (rm.status === 'battle' || rm.status === 'finished') {
         sendSSE(res, 'room_sync', {
           code: roomCode,
           seq: rm.seq || 0,
@@ -796,6 +832,7 @@ const server = http.createServer(async (req, res) => {
           createdAt: Date.now()
         };
         rooms.set(code, room);
+        keepRoom(code);
         if (clients.has(opp.clientId)) clients.get(opp.clientId).roomCode = code;
         if (clients.has(clientId)) clients.get(clientId).roomCode = code;
         const playerNames = getRoomPlayerNames(room);
@@ -904,6 +941,7 @@ const server = http.createServer(async (req, res) => {
         createdAt: Date.now()
       };
       rooms.set(code, room);
+      keepRoom(code);
       removeFromQueue(clientId);
       if (clientId && clients.has(clientId)) {
         clients.get(clientId).roomCode = code;
@@ -951,6 +989,7 @@ const server = http.createServer(async (req, res) => {
           }, cid);
           const remaining = Object.values(room.players).filter(Boolean).length;
           if (remaining === 0) rooms.delete(code);
+          keepRoom(code);
         }
         if (cid && clients.has(cid)) {
           clients.get(cid).roomCode = null;
@@ -975,6 +1014,7 @@ const server = http.createServer(async (req, res) => {
         if (existingSeat) {
           room.players[existingSeat].clientId = body.clientId;
           room.players[existingSeat].name = cleanGuest;
+          keepRoom(code);
           if (body.clientId && clients.has(body.clientId)) {
             clients.get(body.clientId).roomCode = code;
             clients.get(body.clientId).name = cleanGuest;
@@ -1017,6 +1057,7 @@ const server = http.createServer(async (req, res) => {
         const joinedCount = Object.values(room.players).filter(Boolean).length;
         const allJoined = joinedCount >= maxP;
         if (allJoined) room.status = 'drafting';
+        keepRoom(code);
         removeFromQueue(body.clientId);
         if (body.clientId && clients.has(body.clientId)) {
           clients.get(body.clientId).roomCode = code;
@@ -1122,6 +1163,7 @@ const server = http.createServer(async (req, res) => {
 
         if (allReady) {
           room.status = 'battle';
+          room.createdAt = Date.now(); // the two hours of a match count from here, however old the invite is
           const seed = 1 + Math.floor(Math.random() * 999999999);
           room.seed = seed;
           room.seq = 0;
@@ -1146,6 +1188,7 @@ const server = http.createServer(async (req, res) => {
           broadcastAll('rooms_update', { rooms: getOpenRoomsSummary(), liveMatches: getLiveMatchesSummary() });
           broadcastPresence();
         }
+        keepRoom(code);
         return json(res, 200, { ok: true, bothReady: allReady, readyCount, maxPlayers: maxP });
       }
 
@@ -1222,6 +1265,7 @@ const server = http.createServer(async (req, res) => {
         room.state = null;
         room.winnerRecorded = false;
         room.activePlayer = null;
+        keepRoom(code);
         broadcastRoom(code, 'rematch_start', { code, poolHP: room.poolHP, mapId: room.mapId, winMode: room.winMode || 'elimination', suddenDeath: Boolean(room.suddenDeath), maxPlayers: room.maxPlayers || 2 });
         broadcastAll('rooms_update', { rooms: getOpenRoomsSummary(), liveMatches: getLiveMatchesSummary() });
         return json(res, 200, { ok: true });
@@ -1244,10 +1288,12 @@ function getLocalIP() {
   return 'localhost';
 }
 
-server.listen(PORT, '0.0.0.0', () => {
+const start = () => server.listen(PORT, '0.0.0.0', () => {
   const ip = getLocalIP();
   console.log(`\n  FRACTURE Online Server running!`);
   console.log(`  Local:   http://localhost:${PORT}`);
   console.log(`  Network: http://${ip}:${PORT}  (share on Wi-Fi)`);
   console.log(`  Data:    ${LB_PATH}\n`);
 });
+if (REDIS_URL && REDIS_TOKEN) restoreRooms().catch(err => console.error('Room storage failed:', err.message)).finally(start);
+else start();

@@ -2404,6 +2404,7 @@
         this.onlinePlayers = data.onlinePlayers || [];
         this.updateStatusUI(data.playersOnline);
         renderOnlinePlayers();
+        renderForgeRoomBar();
       });
       es.addEventListener('invite_received', e => {
         const data = JSON.parse(e.data);
@@ -2536,6 +2537,8 @@
       });
       es.addEventListener('room_sync', e => {
         const data = JSON.parse(e.data);
+        // The match started while this player's page was in the background
+        if (!STATE.isSpectator && !screens.battle.classList.contains('active')) { joinOnlineRoom(data.code); return; }
         if (data.snapshot && (!STATE.lastSeq || (data.seq || 0) > STATE.lastSeq)) {
           STATE.lastSeq = data.seq || STATE.lastSeq || 0;
           applyAuthoritativeSnapshot(data.snapshot);
@@ -3555,7 +3558,7 @@
   function showInviteCard(code) {
     const url = inviteUrl(code);
     const canShare = Boolean(navigator.share) && navigator.maxTouchPoints > 0;
-    showModal('CHALLENGE A FRIEND', 'Send this link. Your friend opens it and lands in your match. Keep this page open until they join.', [
+    showModal('CHALLENGE A FRIEND', 'Send this link. Your friend opens it and lands in your match. It works for 24 hours. If you close this page, open the link yourself, with the same callsign, to get back in.', [
       {
         label: canShare ? '🔗 Share invite link' : '🔗 Copy invite link',
         primary: true,
@@ -4034,6 +4037,27 @@
     STATE.forgeDrafts[owner] = list;
   }
 
+  // Seated rivals whose page is closed or in the background right now
+  function awayRivals() {
+    if (!NetworkAdapter.connected) return [];
+    const here = (NetworkAdapter.onlinePlayers || []).filter(p => p.roomCode === STATE.roomCode).map(p => p.name);
+    return Object.entries(STATE.playerNames || {})
+      .filter(([seat, name]) => name && Number(seat) !== STATE.localPlayerNum && !here.includes(name))
+      .map(([, name]) => name);
+  }
+
+  function showSquadLocked() {
+    const away = awayRivals();
+    const wait = away.length
+      ? `${away.join(' and ')} ${away.length > 1 ? 'are' : 'is'} away right now. Send a message: the match starts once everybody is back and locked in.`
+      : 'Waiting for the other commanders to finish forging...';
+    showModal(
+      `ROOM ${STATE.roomCode} — SQUAD LOCKED (${Math.max(1, STATE.readySeats.length)}/${STATE.playerCount})`,
+      `Your ${STATE.poolHP} HP squad is secretly locked in. ${wait}`,
+      [{ label: 'Leave Room', primary: false, onClick: () => { hideModal(); leaveToLobby(true); } }]
+    );
+  }
+
   function renderForgeRoomBar() {
     const bar = document.getElementById('forgeRoomBar');
     const info = document.getElementById('forgeRoomInfo');
@@ -4043,19 +4067,23 @@
       return;
     }
     bar.style.display = 'flex';
+    const away = awayRivals();
     const seats = [];
     for (let o = 1; o <= (STATE.playerCount || 2); o++) {
       const nm = STATE.playerNames?.[o];
       const locked = (STATE.readySeats || []).includes(o);
       const isMe = o === STATE.localPlayerNum;
+      const status = away.includes(nm) ? (locked ? '✓ Locked · Away' : 'Away') : (locked ? '✓ Locked' : 'Forging...');
       if (nm) {
-        seats.push(`<span style="padding:2px 8px; border-radius:999px; background:#0f131b; border:1px solid ${locked ? 'var(--good)' : 'var(--border)'}; color:${getPlayerVar(o)};"><strong>${nm}${isMe ? ' (You)' : ''}</strong> · <span style="color:${locked ? 'var(--good)' : 'var(--warn)'};">${locked ? '✓ Locked' : 'Forging...'}</span></span>`);
+        seats.push(`<span style="padding:2px 8px; border-radius:999px; background:#0f131b; border:1px solid ${locked ? 'var(--good)' : 'var(--border)'}; color:${getPlayerVar(o)};"><strong>${nm}${isMe ? ' (You)' : ''}</strong> · <span style="color:${locked ? 'var(--good)' : 'var(--warn)'};">${status}</span></span>`);
       } else {
         seats.push(`<span style="padding:2px 8px; border-radius:999px; background:#0f131b; border:1px dashed var(--border); color:var(--muted);">Seat ${o}: Waiting...</span>`);
       }
     }
     const mapName = MAPS[STATE.mapId]?.name || STATE.mapId;
     info.innerHTML = `<span style="color:var(--brass); font-weight:800;">ROOM ${STATE.roomCode}</span><span style="color:var(--muted);">· ${mapName}</span>${seats.join('')}`;
+    // Rivals may come or go while this player waits
+    if (document.getElementById('modalOverlay').classList.contains('active') && document.getElementById('modalTitle').textContent.includes('SQUAD LOCKED')) showSquadLocked();
   }
 
   const ARMORY_KEY = 'fracture_armory_v1';
@@ -4402,13 +4430,8 @@
     if (STATE.mode === 'online' && STATE.roomCode) {
       try {
         const res = await NetworkAdapter.submitSquad(STATE.roomCode, STATE.localPlayerNum, STATE.forgeDrafts[STATE.localPlayerNum]);
-        if (!res.bothReady) {
-          showModal(
-            `ROOM ${STATE.roomCode} — SQUAD LOCKED (${res.readyCount || 1}/${res.maxPlayers || STATE.playerCount})`,
-            `Your ${STATE.poolHP} HP squad is secretly locked in. Waiting for the other commanders to finish forging...`,
-            []
-          );
-        }
+        // The rival may have locked in before this answer arrived; then the match is already on screen
+        if (!res.bothReady && !screens.battle.classList.contains('active')) showSquadLocked();
       } catch (err) {
         addLog(err.message, 'sys');
       }
@@ -11421,7 +11444,8 @@
         'Fullscreen iPhone Home Screen App & QR Launcher (📱 PHONE QR): Custom obsidian-and-brass FRACTURE iOS icon, Web App Manifest + Service Worker, seamless Dynamic Island / safe-area topbar bleed, and in-game QR codes for Home Wi-Fi or Live Cloud URL with automatic ?room=CODE match deep-links.',
         'Mobile Vibration & iPhone Taptic Haptics (HAPTICS: ON/OFF): Subtle physical tactile feedback for 2d6 dice rolls, Heavy hits, 12 CRITICAL FRACTURE! impacts, eliminations, and 0-AP Blood Card casts via both Web Vibration and iOS Safari Taptic switch pulses.',
         'Victory Battle Recap & Turning-Point Scrubber (📊 RECAP): Post-match Victory screen now plots a live Squad HP Momentum SVG curve, auto-detects the match Turning Point, highlights key 12 CRITs, Blood Card plays, Traps/Mines, and KOs, and lets you filter Turn-by-Turn, Copy Recap, or toggle 👁 Board / 📊 RECAP.',
-        'Secret Traps stay secret: Ambush now costs 4 HP like Deflect and Counter-Ward, so the HP you pay no longer tells your rival which trap you armed.'
+        'Secret Traps stay secret: Ambush now costs 4 HP like Deflect and Counter-Ward, so the HP you pay no longer tells your rival which trap you armed.',
+        'Challenge links now work for 24 hours, and the Forge shows when your rival is away.'
       ]
     },
     {
