@@ -9750,13 +9750,15 @@
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
       const spr = new THREE.Sprite(mat);
       const p = gridToWorld(r, c);
-      let y = 0.45; // on the figure: above it are the HP plate and, on the back row, the roll messages
-      vfx3d.filter(v => v.kind === 'float' && v.mesh.position.x === p.x && v.mesh.position.z === p.z).map(v => v.mesh.position.y).sort((a, b) => b - a).forEach(taken => { if (Math.abs(taken - y) < 0.34) y = taken - 0.34; });
-      spr.position.set(p.x, y, p.z);
+      spr.position.set(p.x, 0.45, p.z); // on the figure: above it are the HP plate and, on the back row, the roll messages
+      const taken = vfx3d.filter(v => v.kind === 'float' && v.r === r && v.c === c).map(v => v.line);
+      let line = 0;
+      while (taken.includes(line)) line++;
+      spr.center.y = 0.5 + line * 0.85; // lines stay apart at any camera angle
       spr.scale.set(1.5, 0.375, 1);
       spr.renderOrder = 15;
       vfxGroup.add(spr);
-      vfx3d.push({ kind: 'float', mesh: spr, mats: [mat], life: 1.0 });
+      vfx3d.push({ kind: 'float', mesh: spr, mats: [mat], life: 1.0, r, c, line });
     }
 
     function spawnDustStep(r, c) {
