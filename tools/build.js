@@ -4,18 +4,19 @@
  * is asleep. AI battles, the daily and the tutorial run in the page. Online play, the
  * leaderboard and the player counter use the live server.
  *
- *   npm run build:itch   dist/fracture-itch.zip, to upload to itch.io
- *   npm run build:web    dist/web, published on GitHub Pages by .github/workflows/pages.yml
+ *   npm run build:itch         dist/fracture-itch.zip, to upload to itch.io
+ *   npm run build:crazygames   dist/crazygames, a folder to upload to CrazyGames (it takes no zip files)
+ *   npm run build:web          dist/web, published on GitHub Pages by .github/workflows/pages.yml
  */
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
 const target = process.argv[2];
-if (target !== 'itch' && target !== 'web') throw new Error('Usage: node tools/build.js itch|web');
+if (!['itch', 'crazygames', 'web'].includes(target)) throw new Error('Usage: node tools/build.js itch|crazygames|web');
 
 const ROOT = path.join(__dirname, '..');
-const DIST = path.join(ROOT, 'dist');
+const DIST = process.env.DIST_DIR || path.join(ROOT, 'dist');
 const BUILD = path.join(DIST, target);
 const LIVE = 'https://fracture-online.onrender.com';
 const SERVER = process.env.FRACTURE_SERVER || LIVE;
@@ -36,8 +37,8 @@ fs.mkdirSync(BUILD, { recursive: true });
 
 let settings = `window.FRACTURE_API_BASE = ${JSON.stringify(SERVER)};`;
 swap('<link rel="manifest" href="/manifest.webmanifest" />\n', ''); // the installable app stays on the game server
-if (target === 'itch') {
-  settings += " window.FRACTURE_SRC = 'itch';";
+if (target !== 'web') {
+  settings += ` window.FRACTURE_SRC = '${target}';`;
   swap('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />\n', ''); // the inline SVG icon stays
   swap('<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32.png" />\n', '');
 } else {
@@ -51,7 +52,25 @@ if (target === 'itch') {
   copy('assets/icons/favicon-32.png');
   copy('assets/og-image.jpg');
 }
-swap('<script src="https://cdnjs.cloudflare.com/', `<script>${settings}</script>\n<script src="https://cdnjs.cloudflare.com/`);
+const THREE_CDN = '<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>';
+if (target === 'crazygames') {
+  settings += " window.FRACTURE_PORTAL = 'CrazyGames';";
+  // CrazyGames requires text of at least 11px in its smallest frame (800x450)
+  html = html.replace(/font-size:\s*([\d.]+)px/g, (all, px) => (Number(px) < 11 ? 'font-size:11px' : all));
+  html = html.replace(/<meta property="og:[^>]*>\n/g, ''); // link previews of the game's own page
+  // Bring three.js along instead of using the CDNs. THREE_FILE: take a local copy instead of npm's
+  if (process.env.THREE_FILE) fs.copyFileSync(process.env.THREE_FILE, path.join(BUILD, 'three.min.js'));
+  else {
+    execFileSync('npm', ['pack', 'three@0.128.0', '--silent'], { cwd: BUILD });
+    execFileSync('tar', ['-xzf', 'three-0.128.0.tgz', '--strip-components=2', 'package/build/three.min.js'], { cwd: BUILD });
+    fs.rmSync(path.join(BUILD, 'three-0.128.0.tgz'));
+  }
+  swap(THREE_CDN, `<script>${settings}</script>\n<script src="three.min.js"></script>`);
+  html = html.replace(/<script>\n  if \(typeof window !== 'undefined' && !window\.THREE\)[\s\S]*?\n<\/script>\n/, '');
+  if (/cdnjs|jsdelivr/.test(html)) throw new Error('The CrazyGames build still loads three.js from a CDN');
+} else {
+  swap(THREE_CDN, `<script>${settings}</script>\n${THREE_CDN}`);
+}
 fs.writeFileSync(path.join(BUILD, 'index.html'), html);
 
 fs.readdirSync(path.join(ROOT, 'assets', 'portraits'))

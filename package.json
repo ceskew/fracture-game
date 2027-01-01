@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "build:itch": "node tools/build.js itch",
+    "build:crazygames": "node tools/build.js crazygames",
     "build:web": "node tools/build.js web",
     "test": "node tests/run-all.js",
     "test:full": "node tests/run-all.js --full",
